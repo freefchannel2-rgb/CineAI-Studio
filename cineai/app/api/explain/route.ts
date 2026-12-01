@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     const ai = new GoogleGenAI({ apiKey });
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.8-flash",
       contents: `Explain the movie or story: ${prompt}.
 Language: ${language}.
 Length: approximately ${duration}.
@@ -43,10 +43,9 @@ Use original wording and do not reproduce copyrighted dialogue.`,
 
     return Response.json(
       {
-        error:
-          error instanceof Error
-            ? error.message
-            : String(error),
+        error: error instanceof Error
+          ? error.message
+          : String(error),
       },
       { status: 500 }
     );
