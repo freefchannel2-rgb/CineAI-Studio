@@ -25,7 +25,7 @@ export default function Home() {
     }
 
     setLoading(true);
-    setMessage("Gemini AI তোমার সিনেমাটি ব্যাখ্যা করছে... অপেক্ষা করো ❤️");
+    setMessage("Gemini AI কাজ করছে... অপেক্ষা করো ❤️");
 
     try {
       const response = await fetch("/api/explain", {
@@ -43,12 +43,12 @@ export default function Home() {
       const data = await response.json();
 
       if (!response.ok) {
-        setMessage(data.error || "AI উত্তর দিতে পারেনি। আবার চেষ্টা করো।");
+        setMessage(data.error || "AI উত্তর দিতে পারেনি।");
       } else {
         setMessage(data.result || "কোনো উত্তর পাওয়া যায়নি।");
       }
     } catch {
-      setMessage("ইন্টারনেট বা সার্ভার সমস্যা হয়েছে। আবার চেষ্টা করো।");
+      setMessage("ইন্টারনেট বা সার্ভার সমস্যা হয়েছে।");
     } finally {
       setLoading(false);
     }
@@ -163,10 +163,7 @@ export default function Home() {
         </select>
 
         <button
-          style={{
-            ...styles.button,
-            opacity: loading ? 0.6 : 1,
-          }}
+          style={{ ...styles.button, opacity: loading ? 0.6 : 1 }}
           onClick={generateVideo}
           disabled={loading}
         >
