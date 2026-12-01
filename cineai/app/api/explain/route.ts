@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     const ai = new GoogleGenAI({ apiKey });
 
     const response = await ai.models.generateContent({
-      model: "gemini-3.8-flash",
+      model: "gemini-3.5-flash-lite",
       contents: `Explain the movie or story: ${prompt}.
 Language: ${language}.
 Length: approximately ${duration}.
