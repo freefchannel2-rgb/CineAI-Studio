@@ -9,6 +9,7 @@ export default function Home() {
   const [voice, setVoice] = useState("Bangla");
   const [duration, setDuration] = useState("3");
   const [message, setMessage] = useState("");
+  const [explanation, setExplanation] = useState("");
   const [loading, setLoading] = useState(false);
 
   async function generateVideo() {
@@ -17,35 +18,55 @@ export default function Home() {
       return;
     }
 
-    if (mode === "Prompt to Video") {
+    if (mode === "Prompt to Video" && !explanation) {
       setMessage(
-        "তোমার ভিডিও আইডিয়া প্রস্তুত! ভিডিও তৈরির Engine পরবর্তী ধাপে যুক্ত করা হবে।"
+        "আগে Movie Explain মোডে গিয়ে সিনেমার ব্যাখ্যা তৈরি করো। তারপর Prompt to Video ব্যবহার করো।"
       );
       return;
     }
 
     setLoading(true);
-    setMessage("Gemini AI কাজ করছে... অপেক্ষা করো ❤️");
+    setMessage(
+      mode === "Movie Explain"
+        ? "Gemini AI সিনেমার ব্যাখ্যা তৈরি করছে... ❤️"
+        : "AI তোমার ভিডিওর দৃশ্য ও স্ক্রিপ্ট তৈরি করছে... ❤️"
+    );
 
     try {
-      const response = await fetch("/api/explain", {
+      const endpoint =
+        mode === "Movie Explain" ? "/api/explain" : "/api/video";
+
+      const body =
+        mode === "Movie Explain"
+          ? {
+              prompt,
+              language: voice,
+              duration: `${duration} minutes`,
+            }
+          : {
+              movie: prompt,
+              explanation,
+              language: voice,
+            };
+
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          prompt,
-          language: voice,
-          duration: `${duration} minutes`,
-        }),
+        body: JSON.stringify(body),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
         setMessage(data.error || "AI উত্তর দিতে পারেনি।");
+      } else if (mode === "Movie Explain") {
+        const result = data.result || "কোনো উত্তর পাওয়া যায়নি।";
+        setExplanation(result);
+        setMessage(result);
       } else {
-        setMessage(data.result || "কোনো উত্তর পাওয়া যায়নি।");
+        setMessage(data.plan || "ভিডিও পরিকল্পনা পাওয়া যায়নি।");
       }
     } catch {
       setMessage("ইন্টারনেট বা সার্ভার সমস্যা হয়েছে।");
@@ -125,18 +146,14 @@ export default function Home() {
         <label>
           {mode === "Movie Explain"
             ? "Movie Name"
-            : "Describe Your Video Idea"}
+            : "Movie Name (আগের সিনেমাটিই রাখো)"}
         </label>
 
         <textarea
           style={{ ...styles.input, minHeight: "130px" }}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder={
-            mode === "Movie Explain"
-              ? "সিনেমার নাম লিখো..."
-              : "তুমি কেমন ভিডিও বানাতে চাও লিখো..."
-          }
+          placeholder="সিনেমার নাম লিখো..."
         />
 
         <label>Language</label>
@@ -150,17 +167,21 @@ export default function Home() {
           <option>Hindi</option>
         </select>
 
-        <label>Explanation Length</label>
-        <select
-          style={styles.input}
-          value={duration}
-          onChange={(e) => setDuration(e.target.value)}
-        >
-          <option value="1">1 Minute</option>
-          <option value="3">3 Minutes</option>
-          <option value="5">5 Minutes</option>
-          <option value="10">10 Minutes</option>
-        </select>
+        {mode === "Movie Explain" && (
+          <>
+            <label>Explanation Length</label>
+            <select
+              style={styles.input}
+              value={duration}
+              onChange={(e) => setDuration(e.target.value)}
+            >
+              <option value="1">1 Minute</option>
+              <option value="3">3 Minutes</option>
+              <option value="5">5 Minutes</option>
+              <option value="10">10 Minutes</option>
+            </select>
+          </>
+        )}
 
         <button
           style={{ ...styles.button, opacity: loading ? 0.6 : 1 }}
@@ -180,7 +201,13 @@ export default function Home() {
         </section>
       )}
 
-      <footer style={{ textAlign: "center", color: "#8490a8", padding: "20px" }}>
+      <footer
+        style={{
+          textAlign: "center",
+          color: "#8490a8",
+          padding: "20px",
+        }}
+      >
         CineAI Studio • Made with AI ❤️
       </footer>
     </main>
