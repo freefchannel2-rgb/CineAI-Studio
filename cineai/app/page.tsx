@@ -10,6 +10,7 @@ export default function Home() {
   const [duration, setDuration] = useState("3");
   const [message, setMessage] = useState("");
   const [explanation, setExplanation] = useState("");
+  const [videoId, setVideoId] = useState("");
   const [loading, setLoading] = useState(false);
 
   async function generateVideo() {
@@ -26,10 +27,11 @@ export default function Home() {
     }
 
     setLoading(true);
+    setVideoId("");
     setMessage(
       mode === "Movie Explain"
         ? "Gemini AI সিনেমার ব্যাখ্যা তৈরি করছে... ❤️"
-        : "AI তোমার ভিডিওর দৃশ্য ও স্ক্রিপ্ট তৈরি করছে... ❤️"
+        : "AI ভিডিও তৈরির কাজ শুরু করছে... ❤️"
     );
 
     try {
@@ -66,9 +68,15 @@ export default function Home() {
         setExplanation(result);
         setMessage(result);
       } else {
-        setMessage(data.plan || "ভিডিও পরিকল্পনা পাওয়া যায়নি।");
+        setVideoId(data.video_id || "");
+        setMessage(
+          data.message ||
+            (data.video_id
+              ? "ভিডিও তৈরির কাজ শুরু হয়েছে।"
+              : "ভিডিও তৈরির তথ্য পাওয়া যায়নি।")
+        );
       }
-    } catch {
+    } catch (error) {
       setMessage("ইন্টারনেট বা সার্ভার সমস্যা হয়েছে।");
     } finally {
       setLoading(false);
@@ -198,6 +206,12 @@ export default function Home() {
           <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.8 }}>
             {message}
           </div>
+
+          {videoId && (
+            <p style={{ marginTop: "15px", color: "#a78bfa" }}>
+              Video ID: {videoId}
+            </p>
+          )}
         </section>
       )}
 
