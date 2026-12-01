@@ -1,3 +1,4 @@
+
 import { GoogleGenAI } from "@google/genai";
 
 export async function POST(req: Request) {
@@ -36,11 +37,17 @@ Use original wording and do not reproduce copyrighted dialogue.`,
     return Response.json({
       result: response.text,
     });
+
   } catch (error) {
     console.error("Movie explain error:", error);
 
     return Response.json(
-      { error: "AI request failed. Please try again." },
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : String(error),
+      },
       { status: 500 }
     );
   }
