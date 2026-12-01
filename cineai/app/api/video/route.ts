@@ -1,6 +1,4 @@
 
-import { GoogleGenAI } from "@google/genai";
-
 export async function POST(req: Request) {
   try {
     const { movie, explanation, language = "Bangla" } =
@@ -13,54 +11,113 @@ export async function POST(req: Request) {
       );
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.AGNES_API_KEY;
 
     if (!apiKey) {
       return Response.json(
-        { error: "Gemini API key is missing." },
+        { error: "AGNES_API_KEY is missing in Vercel." },
         { status: 500 }
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey });
+    const prompt = `
+Create an original cinematic video for a movie explainer.
+Movie topic: ${movie}
+Narration language: ${language}
+Story context: ${String(explanation).slice(0, 2500)}
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash-lite",
-      contents: `
-Create a detailed movie explainer video production plan.
+Create a visually rich, realistic, dramatic scene suitable
+for a YouTube movie explainer. Use original visuals only.
+Do not recreate copyrighted movie footage, actors,
+recognizable characters, or exact shots.
+Use cinematic camera movement, detailed lighting,
+realistic environments, and 16:9 composition.
+`;
 
-Movie: ${movie}
-Language: ${language}
-Movie explanation: ${explanation}
+    const response = await fetch(
+      "https://apihub.agnes-ai.com/v1/videos",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: "agnes-video-2.5-flash",
+          prompt,
+          mode: "text",
+          seconds: "5",
+          size: "720P",
+          aspect_ratio: "16:9",
+          n: 1,
+        }),
+      }
+    );
 
-Create:
-1. A complete narration script.
-2. A sequence of 8 cinematic scenes.
-3. For each scene, provide a visual description.
-4. Provide an original AI video prompt for each scene.
-5. Suggest legally licensed stock footage where appropriate.
-6. Add subtitle text for every scene.
+    const data = await response.json();
 
-Do not claim copyrighted movie clips are copyright-free.
-Use original scene descriptions, not copied movie footage.
-
-Return the result in clear structured JSON.
-`,
-    });
+    if (!response.ok) {
+      return Response.json(
+        { error: data.error?.message || data.message || JSON.stringify(data) },
+        { status: response.status }
+      );
+    }
 
     return Response.json({
       success: true,
-      plan: response.text,
+      video_id: data.video_id || data.id,
+      status: data.status || "processing",
+      model: "agnes-video-2.5-flash",
+      message: "ভিডিও তৈরির কাজ শুরু হয়েছে।",
     });
-
   } catch (error) {
-    console.error("Video plan error:", error);
-
     return Response.json(
       {
-        error: error instanceof Error
-          ? error.message
-          : String(error),
+        error: error instanceof Error ? error.message : String(error),
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function GET(req: Request) {
+  try {
+    const apiKey = process.env.AGNES_API_KEY;
+
+    if (!apiKey) {
+      return Response.json(
+        { error: "AGNES_API_KEY is missing." },
+        { status: 500 }
+      );
+    }
+
+    const { searchParams } = new URL(req.url);
+    const videoId = searchParams.get("video_id");
+
+    if (!videoId) {
+      return Response.json(
+        { error: "video_id is required." },
+        { status: 400 }
+      );
+    }
+
+    const result = await fetch(
+      `https://apihub.agnes-ai.com/agnesapi?video_id=${encodeURIComponent(videoId)}&model_name=agnes-video-2.5-flash`,
+      {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+        },
+        cache: "no-store",
+      }
+    );
+
+    const data = await result.json();
+
+    return Response.json(data, { status: result.status });
+  } catch (error) {
+    return Response.json(
+      {
+        error: error instanceof Error ? error.message : String(error),
       },
       { status: 500 }
     );
