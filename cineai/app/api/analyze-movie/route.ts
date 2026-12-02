@@ -8,8 +8,6 @@ import {
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
-  let uploadedFileName = "";
-
   try {
     const apiKey = process.env.GEMINI_API_KEY;
 
@@ -60,11 +58,11 @@ export async function POST(req: Request) {
       },
     });
 
-    uploadedFileName = uploaded.name || "";
-
-    if (!uploaded.uri || !uploaded.name) {
+    if (!uploaded.name || !uploaded.uri) {
       throw new Error("Gemini ভিডিও ফাইল গ্রহণ করতে পারেনি।");
     }
+
+    const uploadedName = uploaded.name;
 
     let attempts = 0;
 
@@ -81,7 +79,7 @@ export async function POST(req: Request) {
       );
 
       uploaded = await ai.files.get({
-        name: uploaded.name,
+        name: uploadedName,
       });
 
       attempts++;
@@ -91,17 +89,23 @@ export async function POST(req: Request) {
       return Response.json(
         {
           error:
-            "ভিডিও প্রসেস হতে বেশি সময় লাগছে। একটু পরে আবার চেষ্টা করো।",
+            "ভিডিও প্রসেস হতে বেশি সময় লাগছে। পরে আবার চেষ্টা করো।",
         },
         { status: 504 }
       );
+    }
+
+    const uploadedUri = uploaded.uri;
+
+    if (!uploadedUri) {
+      throw new Error("ভিডিওর URI পাওয়া যায়নি।");
     }
 
     const response = await ai.models.generateContent({
       model: "gemini-3.5-flash-lite",
       contents: createUserContent([
         createPartFromUri(
-          uploaded.uri,
+          uploadedUri,
           uploaded.mimeType || video.type
         ),
         `
@@ -113,25 +117,25 @@ Include:
 
 1. Video title and overall summary.
 2. Scene-by-scene breakdown in chronological order.
-3. Approximate timestamps for each important scene.
+3. Approximate timestamps for important scenes.
 4. Main visible people, objects and environments.
 5. Important actions and events.
 6. Emotional tone and atmosphere.
-7. A professional movie-explainer narration.
+7. Professional movie-explainer narration.
 8. Subtitle text for each scene.
 9. Suggested cinematic camera movements.
 10. Suggested transitions and sound effects.
 11. Background music suggestions.
-12. Original AI video prompts for scenes that need extra visuals.
-13. A professional editing sequence.
+12. Original AI video prompts for extra visuals.
+13. Professional editing sequence.
 
 Important:
-- Describe only what is actually visible or reasonably supported by the video.
+- Describe only what is visible or supported by the video.
 - Do not invent dialogue or events.
 - Clearly mark uncertain details.
 - Use original narration.
 - Do not reproduce copyrighted dialogue.
-- Make the result suitable for a professional YouTube explainer.
+- Make the result suitable for a YouTube explainer.
 `,
       ]),
     });
