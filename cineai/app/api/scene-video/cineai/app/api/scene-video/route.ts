@@ -1,7 +1,44 @@
 
+const MODEL = "agnes-video-2.5-flash";
+const API_BASE = "https://apihub.agnes-ai.com";
+
+async function readApiResponse(response: Response) {
+  const raw = await response.text();
+
+  try {
+    return {
+      data: JSON.parse(raw),
+      parseError: null,
+    };
+  } catch {
+    return {
+      data: null,
+      parseError: raw.slice(0, 1000),
+    };
+  }
+}
+
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
+    const apiKey = process.env.AGNES_API_KEY;
+
+    if (!apiKey) {
+      return Response.json(
+        { success: false, error: "AGNES_API_KEY is missing in Vercel." },
+        { status: 500 }
+      );
+    }
+
+    let body;
+
+    try {
+      body = await req.json();
+    } catch {
+      return Response.json(
+        { success: false, error: "Invalid request JSON." },
+        { status: 400 }
+      );
+    }
 
     const {
       movie = "Movie Explainer",
@@ -16,86 +53,105 @@ export async function POST(req: Request) {
       scene?.prompt ||
       scene?.description;
 
-    if (!scenePrompt) {
+    if (!scenePrompt || typeof scenePrompt !== "string") {
       return Response.json(
-        { error: "Scene video prompt is required." },
+        { success: false, error: "Scene video prompt is required." },
         { status: 400 }
       );
     }
 
-    const apiKey = process.env.AGNES_API_KEY;
-
-    if (!apiKey) {
-      return Response.json(
-        { error: "AGNES_API_KEY is missing in Vercel." },
-        { status: 500 }
-      );
-    }
-
-    const sceneTitle = scene?.title || "Cinematic Scene";
+    const sceneTitle = String(
+      scene?.title || "Cinematic Scene"
+    ).slice(0, 200);
 
     const videoPrompt = `
-Create an original cinematic video scene for a movie explainer.
+Create an original cinematic video for a movie explainer.
 
 Movie topic: ${String(movie).slice(0, 200)}
-Scene title: ${String(sceneTitle).slice(0, 200)}
-Narration language: ${language}
+Scene title: ${sceneTitle}
+Language: ${String(language)}
 
 Scene description:
-${String(scenePrompt).slice(0, 2500)}
+${scenePrompt.slice(0, 2500)}
 
 Visual requirements:
-- Create original visuals only.
+- Original visuals only.
 - Do not recreate copyrighted movie footage.
 - Do not imitate recognizable actors or copyrighted characters.
-- Cinematic camera movement.
-- Professional lighting and realistic environments.
-- Detailed composition and dramatic atmosphere.
+- Professional cinematic lighting and realistic environments.
+- Dramatic atmosphere and smooth camera movement.
 - 16:9 widescreen composition.
 - No unwanted text, logos or watermarks.
 `;
 
-    const response = await fetch(
-      "https://apihub.agnes-ai.com/v1/videos",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: "agnes-video-2.5-flash",
-          prompt: videoPrompt,
-          mode: "text",
-          seconds: "5",
-          size: "720P",
-          aspect_ratio: "16:9",
-          n: 1,
-        }),
-      }
-    );
+    const response = await fetch(`${API_BASE}/v1/videos`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        prompt: videoPrompt,
+        mode: "text",
+        seconds: "5",
+        size: "720P",
+        aspect_ratio: "16:9",
+        n: 1,
+      }),
+      cache: "no-store",
+    });
 
-    const data = await response.json();
+    const { data, parseError } = await readApiResponse(response);
+
+    if (parseError !== null) {
+      return Response.json(
+        {
+          success: false,
+          error: "Agnes API returned a non-JSON response.",
+          upstream_status: response.status,
+          details: parseError,
+        },
+        { status: 502 }
+      );
+    }
 
     if (!response.ok) {
       return Response.json(
         {
           success: false,
           error:
-            data.error?.message ||
-            data.message ||
-            "AI scene video generation failed.",
+            data?.error?.message ||
+            data?.error ||
+            data?.message ||
+            "AI video generation failed.",
+          upstream_status: response.status,
         },
         { status: response.status }
       );
     }
 
+    const videoId =
+      data?.video_id ||
+      data?.id;
+
+    if (!videoId) {
+      return Response.json(
+        {
+          success: false,
+          error: "Agnes API did not return a video ID.",
+          details: data,
+        },
+        { status: 502 }
+      );
+    }
+
     return Response.json({
       success: true,
-      video_id: data.video_id || data.id,
-      status: data.status || "processing",
+      video_id: videoId,
+      status: data?.status || "processing",
       scene_title: sceneTitle,
-      model: "agnes-video-2.5-flash",
+      model: MODEL,
       message: "AI scene video generation started.",
     });
   } catch (error) {
@@ -105,7 +161,7 @@ Visual requirements:
         error:
           error instanceof Error
             ? error.message
-            : String(error),
+            : "Unexpected server error.",
       },
       { status: 500 }
     );
@@ -118,7 +174,7 @@ export async function GET(req: Request) {
 
     if (!apiKey) {
       return Response.json(
-        { error: "AGNES_API_KEY is missing." },
+        { success: false, error: "AGNES_API_KEY is missing in Vercel." },
         { status: 500 }
       );
     }
@@ -128,35 +184,67 @@ export async function GET(req: Request) {
 
     if (!videoId) {
       return Response.json(
-        { error: "video_id is required." },
+        { success: false, error: "video_id is required." },
         { status: 400 }
       );
     }
 
-    const result = await fetch(
-      `https://apihub.agnes-ai.com/agnesapi?video_id=${encodeURIComponent(
-        videoId
-      )}&model_name=agnes-video-2.5-flash`,
-      {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
+    const url =
+      `${API_BASE}/agnesapi?video_id=${encodeURIComponent(videoId)}` +
+      `&model_name=${encodeURIComponent(MODEL)}`;
+
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      cache: "no-store",
+    });
+
+    const { data, parseError } = await readApiResponse(response);
+
+    if (parseError !== null) {
+      return Response.json(
+        {
+          success: false,
+          error: "Agnes status API returned a non-JSON response.",
+          upstream_status: response.status,
+          details: parseError,
         },
-        cache: "no-store",
-      }
-    );
+        { status: 502 }
+      );
+    }
 
-    const data = await result.json();
+    if (!response.ok) {
+      return Response.json(
+        {
+          success: false,
+          error:
+            data?.error?.message ||
+            data?.error ||
+            data?.message ||
+            "Could not check video status.",
+          upstream_status: response.status,
+        },
+        { status: response.status }
+      );
+    }
 
-    return Response.json(data, {
-      status: result.status,
+    return Response.json({
+      ...data,
+      success: true,
+      video_id: data?.video_id || videoId,
+      status: data?.status || "processing",
+      url: data?.url || data?.video_url || null,
     });
   } catch (error) {
     return Response.json(
       {
+        success: false,
         error:
           error instanceof Error
             ? error.message
-            : String(error),
+            : "Unexpected server error.",
       },
       { status: 500 }
     );
