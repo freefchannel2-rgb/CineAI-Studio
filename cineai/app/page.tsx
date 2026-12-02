@@ -3,6 +3,12 @@
 
 import { useState } from "react";
 
+type MediaFile = {
+  id: string;
+  file: File;
+  url: string;
+};
+
 export default function Home() {
   const [mode, setMode] = useState("Movie Explain");
   const [prompt, setPrompt] = useState("");
@@ -12,27 +18,51 @@ export default function Home() {
   const [explanation, setExplanation] = useState("");
   const [videoId, setVideoId] = useState("");
   const [loading, setLoading] = useState(false);
+  const [assets, setAssets] = useState<MediaFile[]>([]);
+
+  function handleFiles(files: FileList | null) {
+    if (!files) return;
+
+    const selected = Array.from(files)
+      .filter((file) =>
+        file.type.startsWith("image/") ||
+        file.type.startsWith("video/")
+      );
+
+    const newAssets = selected.map((file) => ({
+      id: `${Date.now()}-${Math.random()}`,
+      file,
+      url: URL.createObjectURL(file),
+    }));
+
+    setAssets((previous) => [...previous, ...newAssets]);
+    setMessage(`${selected.length}টি ফাইল যোগ করা হয়েছে।`);
+  }
+
+  function removeFile(id: string) {
+    setAssets((previous) => {
+      const item = previous.find((asset) => asset.id === id);
+      if (item) URL.revokeObjectURL(item.url);
+      return previous.filter((asset) => asset.id !== id);
+    });
+  }
 
   async function generateVideo() {
     if (!prompt.trim()) {
-      setMessage("আগে সিনেমার নাম অথবা তোমার আইডিয়া লিখো!");
+      setMessage("আগে সিনেমার নাম অথবা আইডিয়া লিখো!");
       return;
     }
 
     if (mode === "Prompt to Video" && !explanation) {
       setMessage(
-        "আগে Movie Explain মোডে গিয়ে সিনেমার ব্যাখ্যা তৈরি করো। তারপর Prompt to Video ব্যবহার করো।"
+        "আগে Movie Explain মোডে গিয়ে সিনেমার ব্যাখ্যা তৈরি করো।"
       );
       return;
     }
 
     setLoading(true);
     setVideoId("");
-    setMessage(
-      mode === "Movie Explain"
-        ? "Gemini AI সিনেমার ব্যাখ্যা তৈরি করছে... ❤️"
-        : "AI ভিডিও তৈরির কাজ শুরু করছে... ❤️"
-    );
+    setMessage("AI কাজ করছে... ❤️");
 
     try {
       const endpoint =
@@ -71,13 +101,11 @@ export default function Home() {
         setVideoId(data.video_id || "");
         setMessage(
           data.message ||
-            (data.video_id
-              ? "ভিডিও তৈরির কাজ শুরু হয়েছে।"
-              : "ভিডিও তৈরির তথ্য পাওয়া যায়নি।")
+            "ভিডিও তৈরির অনুরোধ পাঠানো হয়েছে।"
         );
       }
-    } catch (error) {
-      setMessage("ইন্টারনেট বা সার্ভার সমস্যা হয়েছে।");
+    } catch {
+      setMessage("ইন্টারনেট অথবা সার্ভার সমস্যা হয়েছে।");
     } finally {
       setLoading(false);
     }
@@ -92,7 +120,7 @@ export default function Home() {
       fontFamily: "Arial, sans-serif",
     },
     card: {
-      maxWidth: "700px",
+      maxWidth: "750px",
       margin: "20px auto",
       padding: "22px",
       background: "#131a2b",
@@ -118,9 +146,10 @@ export default function Home() {
       borderRadius: "12px",
       background: "#7c3aed",
       color: "white",
-      fontSize: "17px",
+      fontSize: "16px",
       fontWeight: "bold",
       marginTop: "12px",
+      cursor: "pointer",
     },
   };
 
@@ -151,17 +180,12 @@ export default function Home() {
           <option>Prompt to Video</option>
         </select>
 
-        <label>
-          {mode === "Movie Explain"
-            ? "Movie Name"
-            : "Movie Name (আগের সিনেমাটিই রাখো)"}
-        </label>
-
+        <label>Movie Name / Video Idea</label>
         <textarea
-          style={{ ...styles.input, minHeight: "130px" }}
+          style={{ ...styles.input, minHeight: "100px" }}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder="সিনেমার নাম লিখো..."
+          placeholder="সিনেমার নাম অথবা আইডিয়া লিখো..."
         />
 
         <label>Language</label>
@@ -192,12 +216,142 @@ export default function Home() {
         )}
 
         <button
-          style={{ ...styles.button, opacity: loading ? 0.6 : 1 }}
+          style={{
+            ...styles.button,
+            opacity: loading ? 0.6 : 1,
+          }}
           onClick={generateVideo}
           disabled={loading}
         >
           {loading ? "⏳ Please Wait..." : "🚀 Generate"}
         </button>
+      </section>
+
+      <section style={styles.card}>
+        <h2>📁 My Media Library</h2>
+        <p style={{ color: "#aab4ca", lineHeight: 1.7 }}>
+          নিজের ফোন থেকে মুভি ক্লিপ, ছবি অথবা AI ভিডিও যোগ করো।
+        </p>
+
+        <label
+          htmlFor="media-upload"
+          style={{
+            display: "block",
+            padding: "22px",
+            marginTop: "16px",
+            textAlign: "center",
+            background: "#202b43",
+            border: "2px dashed #8b5cf6",
+            borderRadius: "14px",
+            cursor: "pointer",
+          }}
+        >
+          <div style={{ fontSize: "34px" }}>📤</div>
+          <strong>Upload Photos & Videos</strong>
+          <p style={{ color: "#aab4ca", fontSize: "13px" }}>
+            এখানে চাপ দিয়ে ফোনের ফাইল নির্বাচন করো
+          </p>
+        </label>
+
+        <input
+          id="media-upload"
+          type="file"
+          accept="image/*,video/*"
+          multiple
+          onChange={(e) => {
+            handleFiles(e.target.files);
+            e.target.value = "";
+          }}
+          style={{ display: "none" }}
+        />
+
+        <p style={{ color: "#a78bfa", marginTop: "18px" }}>
+          মোট ফাইল: {assets.length}
+        </p>
+
+        {assets.length === 0 && (
+          <p style={{ color: "#8490a8", textAlign: "center" }}>
+            এখনো কোনো ছবি বা ভিডিও যোগ করা হয়নি।
+          </p>
+        )}
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
+            gap: "12px",
+            marginTop: "16px",
+          }}
+        >
+          {assets.map((asset) => (
+            <div
+              key={asset.id}
+              style={{
+                background: "#080b16",
+                border: "1px solid #364563",
+                borderRadius: "12px",
+                padding: "8px",
+                minWidth: 0,
+              }}
+            >
+              {asset.file.type.startsWith("image/") ? (
+                <img
+                  src={asset.url}
+                  alt={asset.file.name}
+                  style={{
+                    width: "100%",
+                    height: "120px",
+                    objectFit: "cover",
+                    borderRadius: "8px",
+                  }}
+                />
+              ) : (
+                <video
+                  src={asset.url}
+                  controls
+                  playsInline
+                  style={{
+                    width: "100%",
+                    height: "120px",
+                    objectFit: "cover",
+                    borderRadius: "8px",
+                  }}
+                />
+              )}
+
+              <p
+                style={{
+                  fontSize: "12px",
+                  overflowWrap: "anywhere",
+                  color: "#d5d9e5",
+                }}
+              >
+                {asset.file.name}
+              </p>
+
+              <p style={{ fontSize: "11px", color: "#a78bfa" }}>
+                {asset.file.type.startsWith("image/")
+                  ? "🖼️ Photo"
+                  : "🎬 Video Clip"}
+              </p>
+
+              <button
+                onClick={() => removeFile(asset.id)}
+                style={{
+                  width: "100%",
+                  padding: "8px",
+                  background: "#7f1d1d",
+                  color: "white",
+                  border: "none",
+                  borderRadius: "8px",
+                  cursor: "pointer",
+                }}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
       </section>
 
       {message && (
@@ -206,9 +360,8 @@ export default function Home() {
           <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.8 }}>
             {message}
           </div>
-
           {videoId && (
-            <p style={{ marginTop: "15px", color: "#a78bfa" }}>
+            <p style={{ color: "#a78bfa", overflowWrap: "anywhere" }}>
               Video ID: {videoId}
             </p>
           )}
