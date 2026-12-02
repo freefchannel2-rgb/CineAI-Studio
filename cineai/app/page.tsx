@@ -2,6 +2,7 @@
 "use client";
 
 import { useState, useRef } from "react";
+import type { CSSProperties } from "react";
 import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile, toBlobURL } from "@ffmpeg/util";
 
@@ -11,11 +12,17 @@ type MediaFile = {
   url: string;
 };
 
+type Mode =
+  | "Movie Explain"
+  | "Prompt to Video"
+  | "Upload Movie Explainer";
+
 export default function Home() {
-  const [mode, setMode] = useState("Movie Explain");
+  const [mode, setMode] = useState<Mode>("Movie Explain");
   const [prompt, setPrompt] = useState("");
   const [voice, setVoice] = useState("Bangla");
   const [duration, setDuration] = useState("3");
+
   const [message, setMessage] = useState("");
   const [explanation, setExplanation] = useState("");
   const [videoId, setVideoId] = useState("");
@@ -23,11 +30,15 @@ export default function Home() {
 
   const [assets, setAssets] = useState<MediaFile[]>([]);
   const [selectedId, setSelectedId] = useState("");
+
   const [zoom, setZoom] = useState(1);
   const [panX, setPanX] = useState(0);
   const [panY, setPanY] = useState(0);
   const [effect, setEffect] = useState("None");
   const [transition, setTransition] = useState("Fade");
+
+  const [quality, setQuality] = useState("720");
+  const [aspectRatio, setAspectRatio] = useState("16:9");
 
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
@@ -62,22 +73,47 @@ export default function Home() {
   function removeFile(id: string) {
     const item = assets.find((asset) => asset.id === id);
 
-    if (item) URL.revokeObjectURL(item.url);
+    if (item) {
+      URL.revokeObjectURL(item.url);
+    }
 
     setAssets((previous) =>
       previous.filter((asset) => asset.id !== id)
     );
 
-    if (selectedId === id) setSelectedId("");
+    if (selectedId === id) {
+      setSelectedId("");
+    }
   }
 
+  const selectedAsset = assets.find(
+    (asset) => asset.id === selectedId
+  );
+
   async function generateVideo() {
-    if (!prompt.trim()) {
+    if (mode === "Upload Movie Explainer") {
+      if (
+        !selectedAsset ||
+        !selectedAsset.file.type.startsWith("video/")
+      ) {
+        setMessage(
+          "আগে Media Library থেকে একটি ভিডিও নির্বাচন করো।"
+        );
+        return;
+      }
+
+      if (selectedAsset.file.size > 4 * 1024 * 1024) {
+        setMessage(
+          "পরীক্ষার জন্য ৪ MB-এর ছোট ভিডিও নির্বাচন করো।"
+        );
+        return;
+      }
+    } else if (!prompt.trim()) {
       setMessage("আগে সিনেমার নাম অথবা আইডিয়া লিখো!");
       return;
     }
 
-    if (mode === "Prompt to Video" && !explanation) {
+    if (mode === "Prompt to Video" && !explanation.trim()) {
       setMessage(
         "আগে Movie Explain মোডে গিয়ে ব্যাখ্যা তৈরি করো।"
       );
@@ -89,37 +125,54 @@ export default function Home() {
     setMessage("AI কাজ করছে...");
 
     try {
-      const endpoint =
-        mode === "Movie Explain"
-          ? "/api/explain"
-          : "/api/video";
+      let response: Response;
 
-      const body =
-        mode === "Movie Explain"
-          ? {
-              prompt,
-              language: voice,
-              duration: `${duration} minutes`,
-            }
-          : {
-              movie: prompt,
-              explanation,
-              language: voice,
-            };
+      if (mode === "Upload Movie Explainer") {
+        const formData = new FormData();
 
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      });
+        formData.append("video", selectedAsset!.file);
+        formData.append("language", voice);
+
+        response = await fetch("/api/analyze-movie", {
+          method: "POST",
+          body: formData,
+        });
+      } else {
+        const endpoint =
+          mode === "Movie Explain"
+            ? "/api/explain"
+            : "/api/video";
+
+        const body =
+          mode === "Movie Explain"
+            ? {
+                prompt,
+                language: voice,
+                duration: `${duration} minutes`,
+              }
+            : {
+                movie: prompt,
+                explanation,
+                language: voice,
+              };
+
+        response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+        });
+      }
 
       const data = await response.json();
 
       if (!response.ok) {
         setMessage(data.error || "AI উত্তর দিতে পারেনি।");
-      } else if (mode === "Movie Explain") {
+      } else if (
+        mode === "Movie Explain" ||
+        mode === "Upload Movie Explainer"
+      ) {
         const result =
           data.result || "কোনো উত্তর পাওয়া যায়নি।";
 
@@ -127,20 +180,19 @@ export default function Home() {
         setMessage(result);
       } else {
         setVideoId(data.video_id || "");
+
         setMessage(
-          data.message || "ভিডিও তৈরির অনুরোধ পাঠানো হয়েছে।"
+          data.message ||
+            "ভিডিও তৈরির অনুরোধ পাঠানো হয়েছে।"
         );
       }
-    } catch {
+    } catch (error) {
+      console.error(error);
       setMessage("ইন্টারনেট অথবা সার্ভার সমস্যা হয়েছে।");
     } finally {
       setLoading(false);
     }
   }
-
-  const selectedAsset = assets.find(
-    (asset) => asset.id === selectedId
-  );
 
   const filters: Record<string, string> = {
     None: "none",
@@ -149,6 +201,29 @@ export default function Home() {
     BlackWhite: "grayscale(1) contrast(1.2)",
     Dream: "brightness(1.12) saturate(1.2)",
   };
+
+  function getExportDimensions() {
+    const width = Number(quality);
+
+    if (aspectRatio === "9:16") {
+      return {
+        width: Math.round(width * 9 / 16),
+        height: width,
+      };
+    }
+
+    if (aspectRatio === "1:1") {
+      return {
+        width,
+        height: width,
+      };
+    }
+
+    return {
+      width,
+      height: Math.round(width * 9 / 16),
+    };
+  }
 
   async function exportMP4() {
     if (!selectedAsset) {
@@ -203,9 +278,10 @@ export default function Home() {
       );
 
       const outputName = "cineai-export.mp4";
+      const dimensions = getExportDimensions();
 
       let videoFilter =
-        "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2";
+        `scale=${dimensions.width}:${dimensions.height}:force_original_aspect_ratio=decrease,pad=${dimensions.width}:${dimensions.height}:(ow-iw)/2:(oh-ih)/2`;
 
       if (effect === "Cinematic") {
         videoFilter += ",eq=contrast=1.2:saturation=0.85";
@@ -217,6 +293,8 @@ export default function Home() {
         videoFilter += ",eq=brightness=0.08:saturation=1.2";
       }
 
+      videoFilter += ",format=yuv420p";
+
       let args: string[];
 
       if (selectedAsset.file.type.startsWith("image/")) {
@@ -225,7 +303,7 @@ export default function Home() {
           "-framerate", "25",
           "-i", inputName,
           "-t", "5",
-          "-vf", `${videoFilter},format=yuv420p`,
+          "-vf", videoFilter,
           "-c:v", "libx264",
           "-preset", "ultrafast",
           "-pix_fmt", "yuv420p",
@@ -235,7 +313,7 @@ export default function Home() {
       } else {
         args = [
           "-i", inputName,
-          "-vf", `${videoFilter},format=yuv420p`,
+          "-vf", videoFilter,
           "-c:v", "libx264",
           "-preset", "ultrafast",
           "-c:a", "aac",
@@ -279,7 +357,7 @@ export default function Home() {
     }
   }
 
-  const styles: Record<string, React.CSSProperties> = {
+  const styles: Record<string, CSSProperties> = {
     page: {
       minHeight: "100vh",
       background: "#080b16",
@@ -319,6 +397,12 @@ export default function Home() {
       marginTop: "10px",
       cursor: "pointer",
     },
+    label: {
+      display: "block",
+      marginTop: "10px",
+      color: "#d7dcef",
+      fontWeight: "bold",
+    },
   };
 
   return (
@@ -327,6 +411,7 @@ export default function Home() {
         <h1 style={{ fontSize: "32px", color: "#a78bfa" }}>
           🎬 CineAI Studio
         </h1>
+
         <p style={{ color: "#aab4ca" }}>
           AI Movie Explainer & Cinematic Video Studio
         </p>
@@ -335,28 +420,67 @@ export default function Home() {
       <section style={styles.card}>
         <h2>✨ Create with AI</h2>
 
-        <label>Choose Mode</label>
+        <label style={styles.label}>Choose Mode</label>
+
         <select
           style={styles.input}
           value={mode}
           onChange={(e) => {
-            setMode(e.target.value);
+            setMode(e.target.value as Mode);
             setMessage("");
           }}
         >
-          <option>Movie Explain</option>
-          <option>Prompt to Video</option>
+          <option value="Movie Explain">Movie Explain</option>
+          <option value="Prompt to Video">Prompt to Video</option>
+          <option value="Upload Movie Explainer">
+            Upload Movie Explainer
+          </option>
         </select>
 
-        <label>Movie Name / Video Idea</label>
-        <textarea
-          style={{ ...styles.input, minHeight: "100px" }}
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder="সিনেমার নাম অথবা আইডিয়া লিখো..."
-        />
+        {mode !== "Upload Movie Explainer" ? (
+          <>
+            <label style={styles.label}>
+              Movie Name / Video Idea
+            </label>
 
-        <label>Language</label>
+            <textarea
+              style={{ ...styles.input, minHeight: "100px" }}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="সিনেমার নাম অথবা আইডিয়া লিখো..."
+            />
+          </>
+        ) : (
+          <div
+            style={{
+              padding: "15px",
+              background: "#202b43",
+              borderRadius: "12px",
+              marginBottom: "18px",
+            }}
+          >
+            <h3>🎞️ Upload Movie Explainer</h3>
+
+            <p style={{ color: "#aab4ca", lineHeight: 1.7 }}>
+              Media Library থেকে একটি ছোট ভিডিও নির্বাচন করো।
+              তারপর AI সেটি বিশ্লেষণ করে বাংলা Narration,
+              Scene Analysis ও Subtitle তৈরি করবে।
+            </p>
+
+            <p style={{ color: "#fbbf24", fontSize: "13px" }}>
+              পরীক্ষার সীমা: সর্বোচ্চ ৪ MB।
+            </p>
+
+            {selectedAsset && (
+              <p style={{ color: "#86efac" }}>
+                নির্বাচিত: {selectedAsset.file.name}
+              </p>
+            )}
+          </div>
+        )}
+
+        <label style={styles.label}>Language</label>
+
         <select
           style={styles.input}
           value={voice}
@@ -369,7 +493,10 @@ export default function Home() {
 
         {mode === "Movie Explain" && (
           <>
-            <label>Explanation Length</label>
+            <label style={styles.label}>
+              Explanation Length
+            </label>
+
             <select
               style={styles.input}
               value={duration}
@@ -384,16 +511,24 @@ export default function Home() {
         )}
 
         <button
-          style={styles.button}
+          style={{
+            ...styles.button,
+            opacity: loading ? 0.6 : 1,
+          }}
           onClick={generateVideo}
           disabled={loading}
         >
-          {loading ? "⏳ Please Wait..." : "🚀 Generate"}
+          {loading
+            ? "⏳ Please Wait..."
+            : mode === "Upload Movie Explainer"
+              ? "🔍 Analyze Uploaded Movie"
+              : "🚀 Generate"}
         </button>
       </section>
 
       <section style={styles.card}>
         <h2>📁 My Media Library</h2>
+
         <p style={{ color: "#aab4ca" }}>
           নিজের অনুমতিপ্রাপ্ত ছবি ও ভিডিও যোগ করো।
         </p>
@@ -413,6 +548,7 @@ export default function Home() {
         >
           <div style={{ fontSize: "34px" }}>📤</div>
           <strong>Upload Photos & Videos</strong>
+
           <p style={{ color: "#aab4ca", fontSize: "13px" }}>
             এখানে চাপ দিয়ে ফোনের ফাইল নির্বাচন করো
           </p>
@@ -437,7 +573,8 @@ export default function Home() {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
+            gridTemplateColumns:
+              "repeat(auto-fit, minmax(135px, 1fr))",
             gap: "12px",
           }}
         >
@@ -455,11 +592,15 @@ export default function Home() {
                 style={{
                   ...styles.button,
                   background:
-                    selectedId === asset.id ? "#2563eb" : "#364563",
+                    selectedId === asset.id
+                      ? "#2563eb"
+                      : "#364563",
                 }}
                 onClick={() => setSelectedId(asset.id)}
               >
-                {selectedId === asset.id ? "Selected" : "Edit This"}
+                {selectedId === asset.id
+                  ? "Selected"
+                  : "Edit This"}
               </button>
 
               {asset.file.type.startsWith("image/") ? (
@@ -487,13 +628,21 @@ export default function Home() {
                 />
               )}
 
-              <p style={{ fontSize: "12px", overflowWrap: "anywhere" }}>
+              <p
+                style={{
+                  fontSize: "12px",
+                  overflowWrap: "anywhere",
+                }}
+              >
                 {asset.file.name}
               </p>
 
               <button
                 onClick={() => removeFile(asset.id)}
-                style={{ ...styles.button, background: "#7f1d1d" }}
+                style={{
+                  ...styles.button,
+                  background: "#7f1d1d",
+                }}
               >
                 Remove
               </button>
@@ -552,6 +701,7 @@ export default function Home() {
         </div>
 
         <h3>🔍 Zoom</h3>
+
         <input
           type="range"
           min="1"
@@ -563,6 +713,7 @@ export default function Home() {
         />
 
         <h3>↔️ Pan Horizontal</h3>
+
         <input
           type="range"
           min="-100"
@@ -573,6 +724,7 @@ export default function Home() {
         />
 
         <h3>↕️ Pan Vertical</h3>
+
         <input
           type="range"
           min="-100"
@@ -583,6 +735,7 @@ export default function Home() {
         />
 
         <h3>🎨 Cinematic Effects</h3>
+
         <select
           style={styles.input}
           value={effect}
@@ -596,6 +749,7 @@ export default function Home() {
         </select>
 
         <h3>✨ Transition Style</h3>
+
         <select
           style={styles.input}
           value={transition}
@@ -608,7 +762,10 @@ export default function Home() {
         </select>
 
         <button
-          style={{ ...styles.button, background: "#364563" }}
+          style={{
+            ...styles.button,
+            background: "#364563",
+          }}
           onClick={() => {
             setZoom(1);
             setPanX(0);
@@ -628,11 +785,47 @@ export default function Home() {
             borderRadius: "12px",
           }}
         >
+          <h3>⚙️ Video Export Settings</h3>
+
+          <label style={styles.label}>
+            Video Quality
+          </label>
+
+          <select
+            style={styles.input}
+            value={quality}
+            onChange={(e) => setQuality(e.target.value)}
+          >
+            <option value="640">480p</option>
+            <option value="1280">720p</option>
+            <option value="1920">1080p</option>
+            <option value="3840">4K</option>
+          </select>
+
+          <label style={styles.label}>
+            Aspect Ratio
+          </label>
+
+          <select
+            style={styles.input}
+            value={aspectRatio}
+            onChange={(e) => setAspectRatio(e.target.value)}
+          >
+            <option value="16:9">16:9 YouTube</option>
+            <option value="9:16">9:16 Shorts / Reels</option>
+            <option value="1:1">1:1 Square</option>
+          </select>
+
           <h3>🎬 Export MP4 Video</h3>
 
           <p style={{ color: "#aab4ca", fontSize: "13px" }}>
             নির্বাচিত একটি ছবি ৫ সেকেন্ডের MP4 হবে।
             নির্বাচিত ভিডিও MP4 ফরম্যাটে রূপান্তর হবে।
+            Export ফোনের ব্রাউজারেই হবে।
+          </p>
+
+          <p style={{ color: "#aab4ca", fontSize: "13px" }}>
+            নির্বাচিত সেটিং: {quality}p • {aspectRatio}
           </p>
 
           <button
@@ -644,7 +837,9 @@ export default function Home() {
             onClick={exportMP4}
             disabled={exporting}
           >
-            {exporting ? "⏳ Export হচ্ছে..." : "🎥 Export MP4"}
+            {exporting
+              ? "⏳ Export হচ্ছে..."
+              : "🎥 Export MP4"}
           </button>
 
           {exporting && (
@@ -659,7 +854,10 @@ export default function Home() {
                 src={exportUrl}
                 controls
                 playsInline
-                style={{ width: "100%", borderRadius: "10px" }}
+                style={{
+                  width: "100%",
+                  borderRadius: "10px",
+                }}
               />
 
               <a
@@ -687,10 +885,20 @@ export default function Home() {
       {message && (
         <section style={styles.card}>
           <h2>🤖 AI Result / Status</h2>
-          <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.8 }}>
+
+          <div
+            style={{
+              whiteSpace: "pre-wrap",
+              lineHeight: 1.8,
+              overflowWrap: "anywhere",
+            }}
+          >
             {message}
           </div>
-          {videoId && <p>Video ID: {videoId}</p>}
+
+          {videoId && (
+            <p>Video ID: {videoId}</p>
+          )}
         </section>
       )}
 
