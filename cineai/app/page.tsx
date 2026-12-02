@@ -19,15 +19,21 @@ export default function Home() {
   const [videoId, setVideoId] = useState("");
   const [loading, setLoading] = useState(false);
   const [assets, setAssets] = useState<MediaFile[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [zoom, setZoom] = useState(1);
+  const [panX, setPanX] = useState(0);
+  const [panY, setPanY] = useState(0);
+  const [effect, setEffect] = useState("None");
+  const [transition, setTransition] = useState("Fade");
 
   function handleFiles(files: FileList | null) {
     if (!files) return;
 
-    const selected = Array.from(files)
-      .filter((file) =>
+    const selected = Array.from(files).filter(
+      (file) =>
         file.type.startsWith("image/") ||
         file.type.startsWith("video/")
-      );
+    );
 
     const newAssets = selected.map((file) => ({
       id: `${Date.now()}-${Math.random()}`,
@@ -36,6 +42,11 @@ export default function Home() {
     }));
 
     setAssets((previous) => [...previous, ...newAssets]);
+
+    if (newAssets.length > 0) {
+      setSelectedId(newAssets[0].id);
+    }
+
     setMessage(`${selected.length}টি ফাইল যোগ করা হয়েছে।`);
   }
 
@@ -45,6 +56,10 @@ export default function Home() {
       if (item) URL.revokeObjectURL(item.url);
       return previous.filter((asset) => asset.id !== id);
     });
+
+    if (selectedId === id) {
+      setSelectedId("");
+    }
   }
 
   async function generateVideo() {
@@ -54,9 +69,7 @@ export default function Home() {
     }
 
     if (mode === "Prompt to Video" && !explanation) {
-      setMessage(
-        "আগে Movie Explain মোডে গিয়ে সিনেমার ব্যাখ্যা তৈরি করো।"
-      );
+      setMessage("আগে Movie Explain মোডে গিয়ে সিনেমার ব্যাখ্যা তৈরি করো।");
       return;
     }
 
@@ -83,9 +96,7 @@ export default function Home() {
 
       const response = await fetch(endpoint, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
 
@@ -100,8 +111,7 @@ export default function Home() {
       } else {
         setVideoId(data.video_id || "");
         setMessage(
-          data.message ||
-            "ভিডিও তৈরির অনুরোধ পাঠানো হয়েছে।"
+          data.message || "ভিডিও তৈরির অনুরোধ পাঠানো হয়েছে।"
         );
       }
     } catch {
@@ -110,6 +120,18 @@ export default function Home() {
       setLoading(false);
     }
   }
+
+  const selectedAsset = assets.find(
+    (asset) => asset.id === selectedId
+  );
+
+  const filters: Record<string, string> = {
+    None: "none",
+    Cinematic: "contrast(1.2) saturate(0.85)",
+    Vintage: "sepia(0.45) contrast(1.1)",
+    BlackWhite: "grayscale(1) contrast(1.2)",
+    Dream: "brightness(1.12) saturate(1.2)",
+  };
 
   const styles: { [key: string]: React.CSSProperties } = {
     page: {
@@ -141,28 +163,28 @@ export default function Home() {
     },
     button: {
       width: "100%",
-      padding: "15px",
+      padding: "14px",
       border: "none",
-      borderRadius: "12px",
+      borderRadius: "10px",
       background: "#7c3aed",
       color: "white",
       fontSize: "16px",
       fontWeight: "bold",
-      marginTop: "12px",
+      marginTop: "10px",
       cursor: "pointer",
     },
   };
 
   return (
     <main style={styles.page}>
-      <div style={{ textAlign: "center", padding: "20px 0" }}>
+      <header style={{ textAlign: "center", padding: "20px 0" }}>
         <h1 style={{ fontSize: "32px", color: "#a78bfa" }}>
           🎬 CineAI Studio
         </h1>
         <p style={{ color: "#aab4ca" }}>
-          AI Movie Explainer & Creative Video Studio
+          AI Movie Explainer & Cinematic Video Studio
         </p>
-      </div>
+      </header>
 
       <section style={styles.card}>
         <h2>✨ Create with AI</h2>
@@ -216,10 +238,7 @@ export default function Home() {
         )}
 
         <button
-          style={{
-            ...styles.button,
-            opacity: loading ? 0.6 : 1,
-          }}
+          style={{ ...styles.button, opacity: loading ? 0.6 : 1 }}
           onClick={generateVideo}
           disabled={loading}
         >
@@ -230,7 +249,7 @@ export default function Home() {
       <section style={styles.card}>
         <h2>📁 My Media Library</h2>
         <p style={{ color: "#aab4ca", lineHeight: 1.7 }}>
-          নিজের ফোন থেকে মুভি ক্লিপ, ছবি অথবা AI ভিডিও যোগ করো।
+          নিজের ফোন থেকে অনুমতিপ্রাপ্ত ভিডিও ক্লিপ, ছবি অথবা AI ভিডিও যোগ করো।
         </p>
 
         <label
@@ -265,22 +284,15 @@ export default function Home() {
           style={{ display: "none" }}
         />
 
-        <p style={{ color: "#a78bfa", marginTop: "18px" }}>
+        <p style={{ color: "#a78bfa" }}>
           মোট ফাইল: {assets.length}
         </p>
-
-        {assets.length === 0 && (
-          <p style={{ color: "#8490a8", textAlign: "center" }}>
-            এখনো কোনো ছবি বা ভিডিও যোগ করা হয়নি।
-          </p>
-        )}
 
         <div
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
             gap: "12px",
-            marginTop: "16px",
           }}
         >
           {assets.map((asset) => (
@@ -291,9 +303,18 @@ export default function Home() {
                 border: "1px solid #364563",
                 borderRadius: "12px",
                 padding: "8px",
-                minWidth: 0,
               }}
             >
+              <button
+                style={{
+                  ...styles.button,
+                  background: selectedId === asset.id ? "#2563eb" : "#364563",
+                }}
+                onClick={() => setSelectedId(asset.id)}
+              >
+                {selectedId === asset.id ? "Selected" : "Edit This"}
+              </button>
+
               {asset.file.type.startsWith("image/") ? (
                 <img
                   src={asset.url}
@@ -319,33 +340,13 @@ export default function Home() {
                 />
               )}
 
-              <p
-                style={{
-                  fontSize: "12px",
-                  overflowWrap: "anywhere",
-                  color: "#d5d9e5",
-                }}
-              >
+              <p style={{ fontSize: "12px", overflowWrap: "anywhere" }}>
                 {asset.file.name}
-              </p>
-
-              <p style={{ fontSize: "11px", color: "#a78bfa" }}>
-                {asset.file.type.startsWith("image/")
-                  ? "🖼️ Photo"
-                  : "🎬 Video Clip"}
               </p>
 
               <button
                 onClick={() => removeFile(asset.id)}
-                style={{
-                  width: "100%",
-                  padding: "8px",
-                  background: "#7f1d1d",
-                  color: "white",
-                  border: "none",
-                  borderRadius: "8px",
-                  cursor: "pointer",
-                }}
+                style={{ ...styles.button, background: "#7f1d1d" }}
               >
                 Remove
               </button>
@@ -354,17 +355,144 @@ export default function Home() {
         </div>
       </section>
 
+      <section style={styles.card}>
+        <h2>🎞️ Cinematic Editor</h2>
+        <p style={{ color: "#aab4ca" }}>
+          ছবি বা ভিডিও নির্বাচন করে নিচের Preview নিয়ন্ত্রণ করো।
+        </p>
+
+        <div
+          style={{
+            background: "#080b16",
+            borderRadius: "12px",
+            minHeight: "190px",
+            overflow: "hidden",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {selectedAsset ? (
+            selectedAsset.file.type.startsWith("image/") ? (
+              <img
+                src={selectedAsset.url}
+                alt="Cinematic preview"
+                style={{
+                  width: "100%",
+                  maxHeight: "300px",
+                  objectFit: "contain",
+                  transform: `translate(${panX}px, ${panY}px) scale(${zoom})`,
+                  filter: filters[effect],
+                  transition: "transform 0.3s ease, filter 0.3s ease",
+                }}
+              />
+            ) : (
+              <video
+                src={selectedAsset.url}
+                controls
+                playsInline
+                style={{
+                  width: "100%",
+                  maxHeight: "300px",
+                  objectFit: "contain",
+                  transform: `translate(${panX}px, ${panY}px) scale(${zoom})`,
+                  filter: filters[effect],
+                  transition: "transform 0.3s ease, filter 0.3s ease",
+                }}
+              />
+            )
+          ) : (
+            <p style={{ color: "#aab4ca" }}>
+              আগে My Media Library থেকে একটি ফাইল নির্বাচন করো।
+            </p>
+          )}
+        </div>
+
+        <h3>🔍 Zoom</h3>
+        <input
+          type="range"
+          min="1"
+          max="2.5"
+          step="0.1"
+          value={zoom}
+          onChange={(e) => setZoom(Number(e.target.value))}
+          style={{ width: "100%" }}
+        />
+        <p>Zoom: {zoom.toFixed(1)}x</p>
+
+        <h3>↔️ Pan Horizontal</h3>
+        <input
+          type="range"
+          min="-100"
+          max="100"
+          value={panX}
+          onChange={(e) => setPanX(Number(e.target.value))}
+          style={{ width: "100%" }}
+        />
+
+        <h3>↕️ Pan Vertical</h3>
+        <input
+          type="range"
+          min="-100"
+          max="100"
+          value={panY}
+          onChange={(e) => setPanY(Number(e.target.value))}
+          style={{ width: "100%" }}
+        />
+
+        <h3>🎨 Cinematic Effects</h3>
+        <select
+          style={styles.input}
+          value={effect}
+          onChange={(e) => setEffect(e.target.value)}
+        >
+          <option value="None">Original</option>
+          <option value="Cinematic">Cinematic</option>
+          <option value="Vintage">Vintage</option>
+          <option value="BlackWhite">Black & White</option>
+          <option value="Dream">Dream</option>
+        </select>
+
+        <h3>✨ Transition Style</h3>
+        <select
+          style={styles.input}
+          value={transition}
+          onChange={(e) => setTransition(e.target.value)}
+        >
+          <option>Fade</option>
+          <option>Zoom</option>
+          <option>Slide</option>
+          <option>Dissolve</option>
+        </select>
+
+        <button
+          style={{ ...styles.button, background: "#364563" }}
+          onClick={() => {
+            setZoom(1);
+            setPanX(0);
+            setPanY(0);
+            setEffect("None");
+            setTransition("Fade");
+          }}
+        >
+          ↩️ Reset Editor
+        </button>
+
+        <p style={{ color: "#aab4ca", fontSize: "13px" }}>
+          নির্বাচিত Transition: {transition}
+        </p>
+        <p style={{ color: "#fbbf24", fontSize: "13px" }}>
+          এটি এখন Preview Editor। MP4 Export ও বাস্তব Transition Rendering পরের ধাপে যোগ হবে।
+        </p>
+      </section>
+
       {message && (
         <section style={styles.card}>
           <h2>🤖 AI Result</h2>
           <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.8 }}>
             {message}
           </div>
-          {videoId && (
-            <p style={{ color: "#a78bfa", overflowWrap: "anywhere" }}>
-              Video ID: {videoId}
-            </p>
-          )}
+          {videoId && <p>Video ID: {videoId}</p>}
         </section>
       )}
 
