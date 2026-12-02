@@ -1,7 +1,6 @@
 
 import { GoogleGenAI } from "@google/genai";
 
-export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(req: Request) {
@@ -38,80 +37,49 @@ export async function POST(req: Request) {
     const ai = new GoogleGenAI({ apiKey });
 
     const instructions = `
-You are CineAI Studio, a professional movie explainer
-script writer and cinematic video planner.
+You are CineAI Studio, a professional movie
+explainer script writer and cinematic video planner.
 
-MOVIE OR STORY:
+MOVIE:
 ${prompt}
 
 LANGUAGE:
 ${language}
 
-TARGET VIDEO LENGTH:
+VIDEO LENGTH:
 ${duration}
 
-YOUR TASK:
-Create a professional movie explainer video script.
+Create a professional movie explainer script.
 
-IMPORTANT RULES:
+Include:
+
+1. Attractive video title.
+2. Opening hook.
+3. Movie introduction.
+4. Important characters.
+5. Scene-by-scene explanation.
+6. Narration for every scene.
+7. Suggested authorized movie clips.
+8. Original AI video generation prompts.
+9. Suggested photographs.
+10. Bangla subtitles.
+11. Cinematic transitions.
+12. Background music suggestions.
+13. Sound effects.
+14. Climax explanation.
+15. Ending explanation with spoiler warning.
+16. Professional outro.
+17. Editing and aspect ratio suggestions.
+
+IMPORTANT:
 - Use original narration.
 - Do not copy copyrighted dialogue.
-- Do not invent movie facts or scenes.
-- If movie details are uncertain, clearly say so.
-- Keep the explanation engaging and easy to understand.
-- Do not claim that you have watched or analyzed an uploaded movie.
-- Do not claim that a video has already been rendered.
-
-OUTPUT FORMAT:
-
-1. VIDEO TITLE
-Create an engaging title.
-
-2. OPENING HOOK
-Write an attention-grabbing opening narration.
-
-3. MOVIE INTRODUCTION
-Introduce the movie, setting and important characters
-when these details are reliably known.
-
-4. SCENE-BY-SCENE EXPLANATION
-Divide the story into suitable scenes.
-
-For every scene provide:
-- Scene number
-- Scene heading
-- Bangla voiceover narration
-- Suggested visual:
-  Authorized movie clip, original AI-generated visual,
-  or photograph.
-- AI video generation prompt for an original visual.
-- Subtitle text
-- Suggested transition
-
-5. CLIMAX
-Explain the important turning point without inventing details.
-
-6. ENDING
-Explain the ending and its meaning.
-Clearly mark spoilers.
-
-7. OUTRO
-Write a professional closing narration.
-
-8. EDITING PLAN
-Suggest:
-- Background music mood
-- Sound effects
-- Zoom and pan movements
-- Cinematic color style
-- Subtitle style
-- Suggested aspect ratio
-
-Make the result useful for a real video editing workflow.
-
-Remember:
-This response is a script and production plan,
-not a finished video file.
+- Do not invent movie facts.
+- If information is uncertain, say so.
+- Keep the explanation engaging.
+- Do not claim that a video has already been created.
+- This output is a script and production plan,
+  not a finished video.
 `;
 
     const response = await ai.models.generateContent({
@@ -123,7 +91,7 @@ not a finished video file.
 
     if (!result) {
       return Response.json(
-        { error: "AI did not return a script. Please try again." },
+        { error: "AI did not return a script." },
         { status: 502 }
       );
     }
@@ -147,7 +115,7 @@ not a finished video file.
         error:
           error instanceof Error
             ? error.message
-            : "An unexpected server error occurred.",
+            : "Unexpected server error.",
       },
       { status: 500 }
     );
