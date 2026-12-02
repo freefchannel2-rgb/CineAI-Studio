@@ -6,16 +6,81 @@ import type { CSSProperties } from "react";
 import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { fetchFile, toBlobURL } from "@ffmpeg/util";
 
+type Scene = {
+  sceneNumber?: number;
+  title?: string;
+  durationSeconds?: number;
+  narration?: string;
+  originalClipSuggestion?: string;
+  photoSuggestion?: string;
+  aiVideoPrompt?: string;
+  subtitle?: string;
+  cameraMovement?: string;
+  transition?: string;
+  soundEffect?: string;
+  musicMood?: string;
+};
+
 type MediaFile = {
   id: string;
-  file: File;
+  name: string;
+  file: File | null;
   url: string;
+  kind: "image" | "video";
+  source: "upload" | "ai";
+  sceneNumber?: number;
 };
 
 type Mode =
   | "Movie Explain"
   | "Prompt to Video"
   | "Upload Movie Explainer";
+
+function findVideoUrl(value: any, depth = 0): string {
+  if (!value || depth > 6) return "";
+
+  if (typeof value === "string") {
+    if (
+      /^https?:\/\//i.test(value) &&
+      /\.(mp4|webm|mov)(\?|$)/i.test(value)
+    ) {
+      return value;
+    }
+    return "";
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findVideoUrl(item, depth + 1);
+      if (found) return found;
+    }
+    return "";
+  }
+
+  if (typeof value === "object") {
+    const keys = [
+      "video_url",
+      "videoUrl",
+      "download_url",
+      "downloadUrl",
+      "output_url",
+      "outputUrl",
+      "url",
+      "video",
+      "output",
+      "result",
+      "data",
+      "outputs",
+    ];
+
+    for (const key of keys) {
+      const found = findVideoUrl(value[key], depth + 1);
+      if (found) return found;
+    }
+  }
+
+  return "";
+}
 
 export default function Home() {
   const [mode, setMode] = useState<Mode>("Movie Explain");
@@ -28,6 +93,13 @@ export default function Home() {
   const [videoId, setVideoId] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const [scenePlan, setScenePlan] = useState<Scene[]>([]);
+  const [sceneVideos, setSceneVideos] = useState<
+    Record<number, string>
+  >({});
+  const [generatingScene, setGeneratingScene] =
+    useState<number | null>(null);
+
   const [assets, setAssets] = useState<MediaFile[]>([]);
   const [selectedId, setSelectedId] = useState("");
 
@@ -37,7 +109,7 @@ export default function Home() {
   const [effect, setEffect] = useState("None");
   const [transition, setTransition] = useState("Fade");
 
-  const [quality, setQuality] = useState("720");
+  const [quality, setQuality] = useState("1280");
   const [aspectRatio, setAspectRatio] = useState("16:9");
 
   const [exporting, setExporting] = useState(false);
@@ -45,6 +117,66 @@ export default function Home() {
   const [exportUrl, setExportUrl] = useState("");
 
   const ffmpegRef = useRef<FFmpeg | null>(null);
+
+  const selectedAsset = assets.find(
+    (asset) => asset.id === selectedId
+  );
+
+  const filters: Record<string, string> = {
+    None: "none",
+    Cinematic: "contrast(1.2) saturate(0.85)",
+    Vintage: "sepia(0.45) contrast(1.1)",
+    BlackWhite: "grayscale(1) contrast(1.2)",
+    Dream: "brightness(1.12) saturate(1.2)",
+  };
+
+  const styles: Record<string, CSSProperties> = {
+    page: {
+      minHeight: "100vh",
+      background: "#080b16",
+      color: "white",
+      padding: "24px 16px",
+      fontFamily: "Arial, sans-serif",
+    },
+    card: {
+      maxWidth: "850px",
+      margin: "20px auto",
+      padding: "22px",
+      background: "#131a2b",
+      border: "1px solid #27344f",
+      borderRadius: "18px",
+    },
+    input: {
+      width: "100%",
+      padding: "14px",
+      borderRadius: "10px",
+      border: "1px solid #364563",
+      background: "#080b16",
+      color: "white",
+      fontSize: "16px",
+      marginTop: "8px",
+      marginBottom: "18px",
+      boxSizing: "border-box",
+    },
+    button: {
+      width: "100%",
+      padding: "14px",
+      border: "none",
+      borderRadius: "10px",
+      background: "#7c3aed",
+      color: "white",
+      fontSize: "15px",
+      fontWeight: "bold",
+      marginTop: "10px",
+      cursor: "pointer",
+    },
+    label: {
+      display: "block",
+      marginTop: "10px",
+      color: "#d7dcef",
+      fontWeight: "bold",
+    },
+  };
 
   function handleFiles(files: FileList | null) {
     if (!files) return;
@@ -55,10 +187,13 @@ export default function Home() {
         file.type.startsWith("video/")
     );
 
-    const newAssets = selected.map((file) => ({
+    const newAssets: MediaFile[] = selected.map((file) => ({
       id: `${Date.now()}-${Math.random()}`,
+      name: file.name,
       file,
       url: URL.createObjectURL(file),
+      kind: file.type.startsWith("image/") ? "image" : "video",
+      source: "upload",
     }));
 
     setAssets((previous) => [...previous, ...newAssets]);
@@ -67,13 +202,13 @@ export default function Home() {
       setSelectedId(newAssets[0].id);
     }
 
-    setMessage(`${selected.length}টি ফাইল যোগ হয়েছে।`);
+    setMessage(`${newAssets.length}টি ফাইল যোগ হয়েছে।`);
   }
 
   function removeFile(id: string) {
     const item = assets.find((asset) => asset.id === id);
 
-    if (item) {
+    if (item && item.file) {
       URL.revokeObjectURL(item.url);
     }
 
@@ -81,42 +216,33 @@ export default function Home() {
       previous.filter((asset) => asset.id !== id)
     );
 
-    if (selectedId === id) {
-      setSelectedId("");
-    }
+    if (selectedId === id) setSelectedId("");
   }
 
-  const selectedAsset = assets.find(
-    (asset) => asset.id === selectedId
-  );
-
   async function generateVideo() {
+    if (loading) return;
+
     if (mode === "Upload Movie Explainer") {
       if (
         !selectedAsset ||
-        !selectedAsset.file.type.startsWith("video/")
+        !selectedAsset.file ||
+        selectedAsset.kind !== "video"
       ) {
-        setMessage(
-          "আগে Media Library থেকে একটি ভিডিও নির্বাচন করো।"
-        );
+        setMessage("আগে Media Library থেকে একটি ভিডিও নির্বাচন করো।");
         return;
       }
 
       if (selectedAsset.file.size > 4 * 1024 * 1024) {
-        setMessage(
-          "পরীক্ষার জন্য ৪ MB-এর ছোট ভিডিও নির্বাচন করো।"
-        );
+        setMessage("পরীক্ষার জন্য সর্বোচ্চ ৪ MB ভিডিও ব্যবহার করো।");
         return;
       }
     } else if (!prompt.trim()) {
-      setMessage("আগে সিনেমার নাম অথবা আইডিয়া লিখো!");
+      setMessage("আগে সিনেমার নাম অথবা আইডিয়া লিখো।");
       return;
     }
 
     if (mode === "Prompt to Video" && !explanation.trim()) {
-      setMessage(
-        "আগে Movie Explain মোডে গিয়ে ব্যাখ্যা তৈরি করো।"
-      );
+      setMessage("আগে Movie Explain মোডে Script তৈরি করো।");
       return;
     }
 
@@ -129,8 +255,7 @@ export default function Home() {
 
       if (mode === "Upload Movie Explainer") {
         const formData = new FormData();
-
-        formData.append("video", selectedAsset!.file);
+        formData.append("video", selectedAsset!.file!);
         formData.append("language", voice);
 
         response = await fetch("/api/analyze-movie", {
@@ -168,39 +293,175 @@ export default function Home() {
       const data = await response.json();
 
       if (!response.ok) {
-        setMessage(data.error || "AI উত্তর দিতে পারেনি।");
-      } else if (
+        throw new Error(data.error || "AI উত্তর দিতে পারেনি।");
+      }
+
+      if (
         mode === "Movie Explain" ||
         mode === "Upload Movie Explainer"
       ) {
-        const result =
-          data.result || "কোনো উত্তর পাওয়া যায়নি।";
+        const scenes: Scene[] =
+          data.scenes ||
+          data.plan?.scenes ||
+          [];
 
-        setExplanation(result);
-        setMessage(result);
-      } else {
-        setVideoId(data.video_id || "");
+        setExplanation(data.result || "");
+        setScenePlan(scenes);
+        setSceneVideos({});
 
         setMessage(
-          data.message ||
-            "ভিডিও তৈরির অনুরোধ পাঠানো হয়েছে।"
+          scenes.length > 0
+            ? `${scenes.length}টি Scene-এর পরিকল্পনা তৈরি হয়েছে।`
+            : data.result || "AI উত্তর তৈরি হয়েছে।"
+        );
+      } else {
+        setVideoId(data.video_id || "");
+        setMessage(
+          data.message || "ভিডিও তৈরির অনুরোধ পাঠানো হয়েছে।"
         );
       }
     } catch (error) {
       console.error(error);
-      setMessage("ইন্টারনেট অথবা সার্ভার সমস্যা হয়েছে।");
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "ইন্টারনেট অথবা সার্ভার সমস্যা হয়েছে।"
+      );
     } finally {
       setLoading(false);
     }
   }
 
-  const filters: Record<string, string> = {
-    None: "none",
-    Cinematic: "contrast(1.2) saturate(0.85)",
-    Vintage: "sepia(0.45) contrast(1.1)",
-    BlackWhite: "grayscale(1) contrast(1.2)",
-    Dream: "brightness(1.12) saturate(1.2)",
-  };
+  async function generateSceneVideo(
+    scene: Scene,
+    index: number
+  ) {
+    if (generatingScene !== null) return;
+
+    const sceneNumber = scene.sceneNumber || index + 1;
+
+    if (sceneVideos[sceneNumber]) {
+      setMessage("এই Scene-এর ভিডিও ইতিমধ্যে তৈরি হয়েছে।");
+      return;
+    }
+
+    if (!scene.aiVideoPrompt) {
+      setMessage("এই Scene-এর AI Video Prompt পাওয়া যায়নি।");
+      return;
+    }
+
+    setGeneratingScene(sceneNumber);
+    setMessage(`Scene ${sceneNumber}: ভিডিও তৈরি শুরু হচ্ছে...`);
+
+    try {
+      const response = await fetch("/api/scene-video", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          movie: prompt,
+          scene,
+          language: voice,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Scene video request failed.");
+      }
+
+      const id = data.video_id;
+
+      if (!id) {
+        throw new Error("AI provider video ID দেয়নি।");
+      }
+
+      setVideoId(id);
+
+      let videoUrl = "";
+
+      for (let attempt = 0; attempt < 24; attempt++) {
+        setMessage(
+          `Scene ${sceneNumber}: ভিডিও তৈরি হচ্ছে (${attempt + 1}/24)...`
+        );
+
+        await new Promise((resolve) =>
+          setTimeout(resolve, 10000)
+        );
+
+        const statusResponse = await fetch(
+          `/api/scene-video?video_id=${encodeURIComponent(id)}`,
+          { cache: "no-store" }
+        );
+
+        const statusData = await statusResponse.json();
+
+        if (!statusResponse.ok) {
+          throw new Error(
+            statusData.error || "Video status check failed."
+          );
+        }
+
+        videoUrl = findVideoUrl(statusData);
+
+        const status = String(
+          statusData.status ||
+          statusData.data?.status ||
+          ""
+        ).toLowerCase();
+
+        if (videoUrl) break;
+
+        if (
+          status.includes("fail") ||
+          status.includes("error") ||
+          status.includes("cancel")
+        ) {
+          throw new Error("AI ভিডিও তৈরি ব্যর্থ হয়েছে।");
+        }
+      }
+
+      if (!videoUrl) {
+        setMessage(
+          `Scene ${sceneNumber}: অনুরোধ সফল হয়েছে, কিন্তু এখনো ভিডিওর URL পাওয়া যায়নি। Video ID: ${id}`
+        );
+        return;
+      }
+
+      const asset: MediaFile = {
+        id: `ai-${sceneNumber}-${Date.now()}`,
+        name: `AI Scene ${sceneNumber}`,
+        file: null,
+        url: videoUrl,
+        kind: "video",
+        source: "ai",
+        sceneNumber,
+      };
+
+      setAssets((previous) => [...previous, asset]);
+      setSelectedId(asset.id);
+
+      setSceneVideos((previous) => ({
+        ...previous,
+        [sceneNumber]: videoUrl,
+      }));
+
+      setMessage(
+        `Scene ${sceneNumber}: AI ভিডিও Media Library-তে যোগ হয়েছে।`
+      );
+    } catch (error) {
+      console.error(error);
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Scene video তৈরি করা যায়নি।"
+      );
+    } finally {
+      setGeneratingScene(null);
+    }
+  }
 
   function getExportDimensions() {
     const width = Number(quality);
@@ -213,10 +474,7 @@ export default function Home() {
     }
 
     if (aspectRatio === "1:1") {
-      return {
-        width,
-        height: width,
-      };
+      return { width, height: width };
     }
 
     return {
@@ -226,16 +484,23 @@ export default function Home() {
   }
 
   async function exportMP4() {
-    if (!selectedAsset) {
-      setMessage("আগে একটি ছবি অথবা ভিডিও নির্বাচন করো।");
+    if (assets.length === 0) {
+      setMessage("আগে Media Library-তে ফাইল যোগ করো।");
       return;
     }
 
     if (exporting) return;
 
+    if (assets.length > 8) {
+      setMessage(
+        "ফোনের মেমোরি বাঁচাতে একবারে সর্বোচ্চ ৮টি ক্লিপ Export করো।"
+      );
+      return;
+    }
+
     setExporting(true);
     setExportProgress(0);
-    setMessage("MP4 তৈরি হচ্ছে। অপেক্ষা করো...");
+    setMessage("MP4 তৈরি হচ্ছে...");
 
     try {
       let ffmpeg = ffmpegRef.current;
@@ -266,71 +531,114 @@ export default function Home() {
         ffmpegRef.current = ffmpeg;
       }
 
-      const inputName = selectedAsset.file.type.startsWith(
-        "image/"
-      )
-        ? "input-image"
-        : "input-video";
-
-      await ffmpeg.writeFile(
-        inputName,
-        await fetchFile(selectedAsset.file)
-      );
-
-      const outputName = "cineai-export.mp4";
       const dimensions = getExportDimensions();
 
-      let videoFilter =
-        `scale=${dimensions.width}:${dimensions.height}:force_original_aspect_ratio=decrease,pad=${dimensions.width}:${dimensions.height}:(ow-iw)/2:(oh-ih)/2`;
+      const filter =
+        `scale=${dimensions.width}:${dimensions.height}:force_original_aspect_ratio=decrease,pad=${dimensions.width}:${dimensions.height}:(ow-iw)/2:(oh-ih)/2` +
+        (
+          effect === "Cinematic"
+            ? ",eq=contrast=1.2:saturation=0.85"
+            : effect === "Vintage"
+              ? ",colorchannelmixer=.9:.1:0:0:.2:.8:0:0:0:.1:.7:0"
+              : effect === "BlackWhite"
+                ? ",hue=s=0"
+                : effect === "Dream"
+                  ? ",eq=brightness=0.08:saturation=1.2"
+                  : ""
+        ) +
+        ",format=yuv420p";
 
-      if (effect === "Cinematic") {
-        videoFilter += ",eq=contrast=1.2:saturation=0.85";
-      } else if (effect === "Vintage") {
-        videoFilter += ",colorchannelmixer=.9:.1:0:0:.2:.8:0:0:0:.1:.7:0";
-      } else if (effect === "BlackWhite") {
-        videoFilter += ",hue=s=0";
-      } else if (effect === "Dream") {
-        videoFilter += ",eq=brightness=0.08:saturation=1.2";
+      const segments: string[] = [];
+
+      for (let index = 0; index < assets.length; index++) {
+        const asset = assets[index];
+
+        setMessage(
+          `ক্লিপ ${index + 1}/${assets.length} প্রস্তুত হচ্ছে...`
+        );
+
+        const inputName = `input-${index}`;
+        const outputName = `segment-${index}.mp4`;
+
+        let bytes: Uint8Array;
+
+        if (asset.file) {
+          bytes = await fetchFile(asset.file);
+        } else {
+          // AI video URL must allow browser CORS access.
+          bytes = await fetchFile(asset.url);
+        }
+
+        await ffmpeg.writeFile(inputName, bytes);
+
+        let args: string[];
+
+        if (asset.kind === "image") {
+          args = [
+            "-loop", "1",
+            "-framerate", "25",
+            "-i", inputName,
+            "-t", "5",
+            "-vf", filter,
+            "-an",
+            "-c:v", "libx264",
+            "-preset", "ultrafast",
+            "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
+            outputName,
+          ];
+        } else {
+          args = [
+            "-i", inputName,
+            "-vf", filter,
+            "-an",
+            "-c:v", "libx264",
+            "-preset", "ultrafast",
+            "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
+            outputName,
+          ];
+        }
+
+        const result = await ffmpeg.exec(args);
+
+        if (result !== 0) {
+          throw new Error(
+            `ক্লিপ ${index + 1} প্রস্তুত করা যায়নি।`
+          );
+        }
+
+        segments.push(outputName);
+
+        try {
+          await ffmpeg.deleteFile(inputName);
+        } catch {}
       }
 
-      videoFilter += ",format=yuv420p";
+      const concatText =
+        segments.map((name) => `file '${name}'`).join("\n");
 
-      let args: string[];
+      await ffmpeg.writeFile(
+        "concat-list.txt",
+        new TextEncoder().encode(concatText)
+      );
 
-      if (selectedAsset.file.type.startsWith("image/")) {
-        args = [
-          "-loop", "1",
-          "-framerate", "25",
-          "-i", inputName,
-          "-t", "5",
-          "-vf", videoFilter,
-          "-c:v", "libx264",
-          "-preset", "ultrafast",
-          "-pix_fmt", "yuv420p",
-          "-movflags", "+faststart",
-          outputName,
-        ];
-      } else {
-        args = [
-          "-i", inputName,
-          "-vf", videoFilter,
-          "-c:v", "libx264",
-          "-preset", "ultrafast",
-          "-c:a", "aac",
-          "-b:a", "128k",
-          "-movflags", "+faststart",
-          "-shortest",
-          outputName,
-        ];
+      setMessage("সব ক্লিপ একত্রে যুক্ত হচ্ছে...");
+
+      const concatResult = await ffmpeg.exec([
+        "-f", "concat",
+        "-safe", "0",
+        "-i", "concat-list.txt",
+        "-c", "copy",
+        "-movflags", "+faststart",
+        "cineai-final.mp4",
+      ]);
+
+      if (concatResult !== 0) {
+        throw new Error("ক্লিপগুলো একত্র করা যায়নি।");
       }
 
-      const result = await ffmpeg.exec(args);
-
-      if (result !== 0) {
-        throw new Error("FFmpeg ভিডিও তৈরি করতে পারেনি।");
-      }
-
-      const output = await ffmpeg.readFile(outputName);
+      const output = await ffmpeg.readFile("cineai-final.mp4");
 
       const blob = new Blob(
         [output as BlobPart],
@@ -345,65 +653,33 @@ export default function Home() {
       });
 
       setExportProgress(100);
-      setMessage("তোমার MP4 ভিডিও তৈরি হয়েছে!");
+
+      setMessage(
+        "তোমার MP4 ভিডিও তৈরি হয়েছে! এই Export-এ ক্লিপের অডিও অন্তর্ভুক্ত হয়নি।"
+      );
+
+      for (const name of segments) {
+        try {
+          await ffmpeg.deleteFile(name);
+        } catch {}
+      }
+
+      try {
+        await ffmpeg.deleteFile("concat-list.txt");
+        await ffmpeg.deleteFile("cineai-final.mp4");
+      } catch {}
     } catch (error) {
       console.error(error);
 
       setMessage(
-        "Export ব্যর্থ হয়েছে। ইন্টারনেট, ফাইলের আকার অথবা ব্রাউজার মেমোরি পরীক্ষা করো।"
+        error instanceof Error
+          ? `Export ব্যর্থ: ${error.message}`
+          : "Export ব্যর্থ হয়েছে। ফাইলের আকার অথবা ব্রাউজার মেমোরি পরীক্ষা করো।"
       );
     } finally {
       setExporting(false);
     }
   }
-
-  const styles: Record<string, CSSProperties> = {
-    page: {
-      minHeight: "100vh",
-      background: "#080b16",
-      color: "white",
-      padding: "24px 16px",
-      fontFamily: "Arial, sans-serif",
-    },
-    card: {
-      maxWidth: "750px",
-      margin: "20px auto",
-      padding: "22px",
-      background: "#131a2b",
-      border: "1px solid #27344f",
-      borderRadius: "18px",
-    },
-    input: {
-      width: "100%",
-      padding: "14px",
-      borderRadius: "10px",
-      border: "1px solid #364563",
-      background: "#080b16",
-      color: "white",
-      fontSize: "16px",
-      marginTop: "8px",
-      marginBottom: "18px",
-      boxSizing: "border-box",
-    },
-    button: {
-      width: "100%",
-      padding: "14px",
-      border: "none",
-      borderRadius: "10px",
-      background: "#7c3aed",
-      color: "white",
-      fontSize: "16px",
-      fontWeight: "bold",
-      marginTop: "10px",
-      cursor: "pointer",
-    },
-    label: {
-      display: "block",
-      marginTop: "10px",
-      color: "#d7dcef",
-      fontWeight: "bold",
-    },
-  };
 
   return (
     <main style={styles.page}>
@@ -460,22 +736,13 @@ export default function Home() {
             }}
           >
             <h3>🎞️ Upload Movie Explainer</h3>
-
             <p style={{ color: "#aab4ca", lineHeight: 1.7 }}>
               Media Library থেকে একটি ছোট ভিডিও নির্বাচন করো।
-              তারপর AI সেটি বিশ্লেষণ করে বাংলা Narration,
-              Scene Analysis ও Subtitle তৈরি করবে।
+              AI সেটি বিশ্লেষণ করে Script ও Scene Plan তৈরি করবে।
             </p>
-
             <p style={{ color: "#fbbf24", fontSize: "13px" }}>
               পরীক্ষার সীমা: সর্বোচ্চ ৪ MB।
             </p>
-
-            {selectedAsset && (
-              <p style={{ color: "#86efac" }}>
-                নির্বাচিত: {selectedAsset.file.name}
-              </p>
-            )}
           </div>
         )}
 
@@ -493,9 +760,7 @@ export default function Home() {
 
         {mode === "Movie Explain" && (
           <>
-            <label style={styles.label}>
-              Explanation Length
-            </label>
+            <label style={styles.label}>Explanation Length</label>
 
             <select
               style={styles.input}
@@ -526,11 +791,91 @@ export default function Home() {
         </button>
       </section>
 
+      {scenePlan.length > 0 && (
+        <section style={styles.card}>
+          <h2>🎬 AI Scene Plan</h2>
+
+          <p style={{ color: "#aab4ca" }}>
+            প্রতিটি Scene-এর জন্য আলাদা AI ভিডিও তৈরি করতে পারবে।
+          </p>
+
+          {scenePlan.map((scene, index) => {
+            const number = scene.sceneNumber || index + 1;
+
+            return (
+              <article
+                key={number}
+                style={{
+                  padding: "16px",
+                  marginTop: "14px",
+                  border: "1px solid #364563",
+                  borderRadius: "12px",
+                  background: "#080b16",
+                }}
+              >
+                <h3>
+                  Scene {number}: {scene.title || "Untitled Scene"}
+                </h3>
+
+                <p style={{ color: "#aab4ca" }}>
+                  সময়: {scene.durationSeconds || 5} সেকেন্ড
+                </p>
+
+                <p>
+                  <strong>বাংলা Narration:</strong>
+                  <br />
+                  {scene.narration || "Narration পাওয়া যায়নি।"}
+                </p>
+
+                <p>
+                  <strong>Subtitle:</strong>
+                  <br />
+                  {scene.subtitle || "Subtitle পাওয়া যায়নি।"}
+                </p>
+
+                <p style={{ color: "#aab4ca" }}>
+                  Camera: {scene.cameraMovement || "Cinematic"}
+                </p>
+
+                <button
+                  style={{
+                    ...styles.button,
+                    background: sceneVideos[number]
+                      ? "#059669"
+                      : "#7c3aed",
+                  }}
+                  disabled={generatingScene !== null}
+                  onClick={() =>
+                    generateSceneVideo(scene, index)
+                  }
+                >
+                  {sceneVideos[number]
+                    ? "✅ Video Added"
+                    : generatingScene === number
+                      ? "⏳ Generating..."
+                      : `🎥 Generate Scene ${number} Video`}
+                </button>
+              </article>
+            );
+          })}
+
+          {explanation && (
+            <details style={{ marginTop: "18px" }}>
+              <summary>সম্পূর্ণ AI Script দেখো</summary>
+              <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.8 }}>
+                {explanation}
+              </p>
+            </details>
+          )}
+        </section>
+      )}
+
       <section style={styles.card}>
         <h2>📁 My Media Library</h2>
 
         <p style={{ color: "#aab4ca" }}>
           নিজের অনুমতিপ্রাপ্ত ছবি ও ভিডিও যোগ করো।
+          AI Scene ভিডিওও এখানে যোগ হবে।
         </p>
 
         <label
@@ -548,9 +893,8 @@ export default function Home() {
         >
           <div style={{ fontSize: "34px" }}>📤</div>
           <strong>Upload Photos & Videos</strong>
-
           <p style={{ color: "#aab4ca", fontSize: "13px" }}>
-            এখানে চাপ দিয়ে ফোনের ফাইল নির্বাচন করো
+            ফোনের ফাইল নির্বাচন করতে এখানে চাপ দাও
           </p>
         </label>
 
@@ -598,15 +942,13 @@ export default function Home() {
                 }}
                 onClick={() => setSelectedId(asset.id)}
               >
-                {selectedId === asset.id
-                  ? "Selected"
-                  : "Edit This"}
+                {selectedId === asset.id ? "Selected" : "Edit This"}
               </button>
 
-              {asset.file.type.startsWith("image/") ? (
+              {asset.kind === "image" ? (
                 <img
                   src={asset.url}
-                  alt={asset.file.name}
+                  alt={asset.name}
                   style={{
                     width: "100%",
                     height: "120px",
@@ -634,7 +976,11 @@ export default function Home() {
                   overflowWrap: "anywhere",
                 }}
               >
-                {asset.file.name}
+                {asset.name}
+              </p>
+
+              <p style={{ color: "#a78bfa", fontSize: "11px" }}>
+                {asset.source === "ai" ? "AI Generated" : "Uploaded"}
               </p>
 
               <button
@@ -666,7 +1012,7 @@ export default function Home() {
           }}
         >
           {selectedAsset ? (
-            selectedAsset.file.type.startsWith("image/") ? (
+            selectedAsset.kind === "image" ? (
               <img
                 src={selectedAsset.url}
                 alt="Cinematic preview"
@@ -701,7 +1047,6 @@ export default function Home() {
         </div>
 
         <h3>🔍 Zoom</h3>
-
         <input
           type="range"
           min="1"
@@ -713,7 +1058,6 @@ export default function Home() {
         />
 
         <h3>↔️ Pan Horizontal</h3>
-
         <input
           type="range"
           min="-100"
@@ -724,7 +1068,6 @@ export default function Home() {
         />
 
         <h3>↕️ Pan Vertical</h3>
-
         <input
           type="range"
           min="-100"
@@ -735,7 +1078,6 @@ export default function Home() {
         />
 
         <h3>🎨 Cinematic Effects</h3>
-
         <select
           style={styles.input}
           value={effect}
@@ -749,7 +1091,6 @@ export default function Home() {
         </select>
 
         <h3>✨ Transition Style</h3>
-
         <select
           style={styles.input}
           value={transition}
@@ -776,116 +1117,94 @@ export default function Home() {
         >
           ↩️ Reset Editor
         </button>
+      </section>
 
-        <div
-          style={{
-            marginTop: "24px",
-            padding: "18px",
-            background: "#202b43",
-            borderRadius: "12px",
-          }}
+      <section style={styles.card}>
+        <h2>🎥 Final Video Export</h2>
+
+        <label style={styles.label}>Video Quality</label>
+        <select
+          style={styles.input}
+          value={quality}
+          onChange={(e) => setQuality(e.target.value)}
         >
-          <h3>⚙️ Video Export Settings</h3>
+          <option value="640">480p</option>
+          <option value="1280">720p</option>
+          <option value="1920">1080p</option>
+          <option value="3840">4K</option>
+        </select>
 
-          <label style={styles.label}>
-            Video Quality
-          </label>
+        <label style={styles.label}>Aspect Ratio</label>
+        <select
+          style={styles.input}
+          value={aspectRatio}
+          onChange={(e) => setAspectRatio(e.target.value)}
+        >
+          <option value="16:9">16:9 YouTube</option>
+          <option value="9:16">9:16 Shorts / Reels</option>
+          <option value="1:1">1:1 Square</option>
+        </select>
 
-          <select
-            style={styles.input}
-            value={quality}
-            onChange={(e) => setQuality(e.target.value)}
-          >
-            <option value="640">480p</option>
-            <option value="1280">720p</option>
-            <option value="1920">1080p</option>
-            <option value="3840">4K</option>
-          </select>
+        <p style={{ color: "#aab4ca", fontSize: "13px" }}>
+          Media Library-র সর্বোচ্চ ৮টি ছবি ও ভিডিও ধারাবাহিকভাবে
+          একটি MP4-তে যুক্ত হবে। ছবি ৫ সেকেন্ড থাকবে।
+          এই Export-এ অডিও ও আলাদা Transition এখনো যুক্ত হয় না।
+        </p>
 
-          <label style={styles.label}>
-            Aspect Ratio
-          </label>
+        <button
+          style={{
+            ...styles.button,
+            background: "#059669",
+            opacity: exporting ? 0.6 : 1,
+          }}
+          onClick={exportMP4}
+          disabled={exporting}
+        >
+          {exporting ? "⏳ Export হচ্ছে..." : "🎥 Export All Clips to MP4"}
+        </button>
 
-          <select
-            style={styles.input}
-            value={aspectRatio}
-            onChange={(e) => setAspectRatio(e.target.value)}
-          >
-            <option value="16:9">16:9 YouTube</option>
-            <option value="9:16">9:16 Shorts / Reels</option>
-            <option value="1:1">1:1 Square</option>
-          </select>
-
-          <h3>🎬 Export MP4 Video</h3>
-
-          <p style={{ color: "#aab4ca", fontSize: "13px" }}>
-            নির্বাচিত একটি ছবি ৫ সেকেন্ডের MP4 হবে।
-            নির্বাচিত ভিডিও MP4 ফরম্যাটে রূপান্তর হবে।
-            Export ফোনের ব্রাউজারেই হবে।
+        {exporting && (
+          <p style={{ textAlign: "center" }}>
+            Progress: {exportProgress}%
           </p>
+        )}
 
-          <p style={{ color: "#aab4ca", fontSize: "13px" }}>
-            নির্বাচিত সেটিং: {quality}p • {aspectRatio}
-          </p>
+        {exportUrl && (
+          <div style={{ marginTop: "18px" }}>
+            <video
+              src={exportUrl}
+              controls
+              playsInline
+              style={{
+                width: "100%",
+                borderRadius: "10px",
+              }}
+            />
 
-          <button
-            style={{
-              ...styles.button,
-              background: "#059669",
-              opacity: exporting ? 0.6 : 1,
-            }}
-            onClick={exportMP4}
-            disabled={exporting}
-          >
-            {exporting
-              ? "⏳ Export হচ্ছে..."
-              : "🎥 Export MP4"}
-          </button>
-
-          {exporting && (
-            <p style={{ textAlign: "center" }}>
-              Progress: {exportProgress}%
-            </p>
-          )}
-
-          {exportUrl && (
-            <div style={{ marginTop: "18px" }}>
-              <video
-                src={exportUrl}
-                controls
-                playsInline
-                style={{
-                  width: "100%",
-                  borderRadius: "10px",
-                }}
-              />
-
-              <a
-                href={exportUrl}
-                download="CineAI-Video.mp4"
-                style={{
-                  display: "block",
-                  textAlign: "center",
-                  padding: "14px",
-                  marginTop: "12px",
-                  borderRadius: "10px",
-                  background: "#059669",
-                  color: "white",
-                  textDecoration: "none",
-                  fontWeight: "bold",
-                }}
-              >
-                ⬇️ Download MP4
-              </a>
-            </div>
-          )}
-        </div>
+            <a
+              href={exportUrl}
+              download="CineAI-Video.mp4"
+              style={{
+                display: "block",
+                textAlign: "center",
+                padding: "14px",
+                marginTop: "12px",
+                borderRadius: "10px",
+                background: "#059669",
+                color: "white",
+                textDecoration: "none",
+                fontWeight: "bold",
+              }}
+            >
+              ⬇️ Download MP4
+            </a>
+          </div>
+        )}
       </section>
 
       {message && (
         <section style={styles.card}>
           <h2>🤖 AI Result / Status</h2>
-
           <div
             style={{
               whiteSpace: "pre-wrap",
