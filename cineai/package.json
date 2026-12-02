@@ -1,3 +1,4 @@
+
 {
   "name": "cineai",
   "version": "0.1.0",
@@ -10,6 +11,8 @@
   },
   "dependencies": {
     "@google/genai": "latest",
+    "@ffmpeg/ffmpeg": "^0.12.10",
+    "@ffmpeg/util": "^0.12.2",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0"
