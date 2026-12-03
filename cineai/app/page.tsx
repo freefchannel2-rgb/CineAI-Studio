@@ -36,16 +36,56 @@ type Mode =
   | "Prompt to Video"
   | "Upload Movie Explainer";
 
+const sleep = (seconds: number) =>
+  new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+
+async function readJson(response: Response): Promise<any> {
+  const raw = await response.text();
+
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error(
+      `সার্ভার থেকে সঠিক JSON পাওয়া যায়নি। HTTP ${response.status}`
+    );
+  }
+}
+
+function getErrorMessage(data: any): string {
+  const error = data?.error;
+
+  if (typeof error === "string") return error;
+
+  return (
+    error?.message ||
+    data?.message ||
+    data?.details ||
+    "AI সার্ভার অনুরোধ গ্রহণ করেনি।"
+  );
+}
+
+function isQueueFull(response: Response, data: any): boolean {
+  const message = getErrorMessage(data);
+
+  return (
+    response.status === 429 ||
+    /queue\s*is\s*full|queue full|too many requests|retry later|try again later|server busy/i.test(
+      message
+    )
+  );
+}
+
 function findVideoUrl(value: any, depth = 0): string {
-  if (!value || depth > 6) return "";
+  if (!value || depth > 8) return "";
 
   if (typeof value === "string") {
     if (
       /^https?:\/\//i.test(value) &&
-      /\.(mp4|webm|mov)(\?|$)/i.test(value)
+      /\.(mp4|webm|mov)(\?|#|$)/i.test(value)
     ) {
       return value;
     }
+
     return "";
   }
 
@@ -54,6 +94,7 @@ function findVideoUrl(value: any, depth = 0): string {
       const found = findVideoUrl(item, depth + 1);
       if (found) return found;
     }
+
     return "";
   }
 
@@ -290,10 +331,10 @@ export default function Home() {
         });
       }
 
-      const data = await response.json();
+      const data = await readJson(response);
 
       if (!response.ok) {
-        throw new Error(data.error || "AI উত্তর দিতে পারেনি।");
+        throw new Error(getErrorMessage(data));
       }
 
       if (
@@ -336,6 +377,7 @@ export default function Home() {
     scene: Scene,
     index: number
   ) {
+    // একসঙ্গে একটির বেশি Scene তৈরি হতে দেবে না।
     if (generatingScene !== null) return;
 
     const sceneNumber = scene.sceneNumber || index + 1;
@@ -351,57 +393,85 @@ export default function Home() {
     }
 
     setGeneratingScene(sceneNumber);
-    setMessage(`Scene ${sceneNumber}: ভিডিও তৈরি শুরু হচ্ছে...`);
+    setVideoId("");
 
     try {
-      const response = await fetch("/api/scene-video", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          movie: prompt,
-          scene,
-          language: voice,
-        }),
-      });
+      let data: any = null;
+      let accepted = false;
 
-      const data = await response.json();
+      // Queue Full হলে সর্বোচ্চ ৪ বার অনুরোধ করবে।
+      // অপেক্ষার সময়: ২০, ৪০, ৬০ সেকেন্ড।
+      for (let attempt = 1; attempt <= 4; attempt++) {
+        setMessage(
+          `Scene ${sceneNumber}: AI ভিডিও অনুরোধ পাঠানো হচ্ছে (${attempt}/4)...`
+        );
 
-      if (!response.ok) {
-        throw new Error(data.error || "Scene video request failed.");
+        const response = await fetch("/api/scene-video", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            movie: prompt,
+            scene,
+            language: voice,
+          }),
+        });
+
+        data = await readJson(response);
+
+        if (response.ok && data?.video_id) {
+          accepted = true;
+          break;
+        }
+
+        if (!isQueueFull(response, data)) {
+          throw new Error(getErrorMessage(data));
+        }
+
+        if (attempt === 4) {
+          throw new Error(
+            "AI সার্ভারের Queue এখনও পূর্ণ। কিছুক্ষণ পরে আবার চেষ্টা করো।"
+          );
+        }
+
+        const waitSeconds = attempt * 20;
+
+        setMessage(
+          `Scene ${sceneNumber}: সার্ভার ব্যস্ত। ${waitSeconds} সেকেন্ড অপেক্ষা করে আবার চেষ্টা হবে (${attempt}/3)।`
+        );
+
+        await sleep(waitSeconds);
       }
 
-      const id = data.video_id;
-
-      if (!id) {
-        throw new Error("AI provider video ID দেয়নি।");
+      if (!accepted || !data?.video_id) {
+        throw new Error(
+          "AI ভিডিওর অনুরোধ গ্রহণ করা হয়নি।"
+        );
       }
 
+      const id = String(data.video_id);
       setVideoId(id);
 
       let videoUrl = "";
 
-      for (let attempt = 0; attempt < 24; attempt++) {
+      // সর্বোচ্চ ৪ মিনিট পর্যন্ত ভিডিওর অবস্থা পরীক্ষা।
+      for (let attempt = 1; attempt <= 24; attempt++) {
         setMessage(
-          `Scene ${sceneNumber}: ভিডিও তৈরি হচ্ছে (${attempt + 1}/24)...`
+          `Scene ${sceneNumber}: ভিডিও তৈরি হচ্ছে (${attempt}/24)...`
         );
 
-        await new Promise((resolve) =>
-          setTimeout(resolve, 10000)
-        );
+        await sleep(10);
 
         const statusResponse = await fetch(
           `/api/scene-video?video_id=${encodeURIComponent(id)}`,
           { cache: "no-store" }
         );
 
-        const statusData = await statusResponse.json();
+        const statusData = await readJson(statusResponse);
 
         if (!statusResponse.ok) {
-          throw new Error(
-            statusData.error || "Video status check failed."
-          );
+          throw new Error(getErrorMessage(statusData));
         }
 
         videoUrl = findVideoUrl(statusData);
@@ -419,15 +489,16 @@ export default function Home() {
           status.includes("error") ||
           status.includes("cancel")
         ) {
-          throw new Error("AI ভিডিও তৈরি ব্যর্থ হয়েছে।");
+          throw new Error(
+            "AI ভিডিও তৈরি ব্যর্থ হয়েছে।"
+          );
         }
       }
 
       if (!videoUrl) {
-        setMessage(
-          `Scene ${sceneNumber}: অনুরোধ সফল হয়েছে, কিন্তু এখনো ভিডিওর URL পাওয়া যায়নি। Video ID: ${id}`
+        throw new Error(
+          `ভিডিওর URL এখনো পাওয়া যায়নি। Video ID: ${id}`
         );
-        return;
       }
 
       const asset: MediaFile = {
@@ -449,14 +520,15 @@ export default function Home() {
       }));
 
       setMessage(
-        `Scene ${sceneNumber}: AI ভিডিও Media Library-তে যোগ হয়েছে।`
+        `Scene ${sceneNumber}: AI ভিডিও সফলভাবে Media Library-তে যোগ হয়েছে!`
       );
     } catch (error) {
       console.error(error);
+
       setMessage(
         error instanceof Error
           ? error.message
-          : "Scene video তৈরি করা যায়নি।"
+          : "Scene ভিডিও তৈরি করা যায়নি।"
       );
     } finally {
       setGeneratingScene(null);
@@ -565,7 +637,6 @@ export default function Home() {
         if (asset.file) {
           bytes = await fetchFile(asset.file);
         } else {
-          // AI video URL must allow browser CORS access.
           bytes = await fetchFile(asset.url);
         }
 
@@ -615,8 +686,9 @@ export default function Home() {
         } catch {}
       }
 
-      const concatText =
-        segments.map((name) => `file '${name}'`).join("\n");
+      const concatText = segments
+        .map((name) => `file '${name}'`)
+        .join("\n");
 
       await ffmpeg.writeFile(
         "concat-list.txt",
@@ -797,6 +869,7 @@ export default function Home() {
 
           <p style={{ color: "#aab4ca" }}>
             প্রতিটি Scene-এর জন্য আলাদা AI ভিডিও তৈরি করতে পারবে।
+            Queue Full হলে অ্যাপ নিজে আবার চেষ্টা করবে।
           </p>
 
           {scenePlan.map((scene, index) => {
@@ -843,6 +916,11 @@ export default function Home() {
                     background: sceneVideos[number]
                       ? "#059669"
                       : "#7c3aed",
+                    opacity:
+                      generatingScene !== null &&
+                      generatingScene !== number
+                        ? 0.5
+                        : 1,
                   }}
                   disabled={generatingScene !== null}
                   onClick={() =>
@@ -852,7 +930,7 @@ export default function Home() {
                   {sceneVideos[number]
                     ? "✅ Video Added"
                     : generatingScene === number
-                      ? "⏳ Generating..."
+                      ? "⏳ Generating / Auto-Retry..."
                       : `🎥 Generate Scene ${number} Video`}
                 </button>
               </article>
@@ -1205,6 +1283,7 @@ export default function Home() {
       {message && (
         <section style={styles.card}>
           <h2>🤖 AI Result / Status</h2>
+
           <div
             style={{
               whiteSpace: "pre-wrap",
