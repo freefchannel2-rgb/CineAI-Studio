@@ -461,6 +461,7 @@ export default function Home() {
           `Scene ${sceneNumber}: ভিডিও তৈরি হচ্ছে (${attempt}/24)...`
         );
 
+        // Poll Agnes every 10 seconds while the video is processing.
         await sleep(10);
 
         const statusResponse = await fetch(
