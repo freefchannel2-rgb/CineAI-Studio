@@ -1,4 +1,3 @@
-
 {
   "name": "cineai",
   "version": "0.1.0",
@@ -15,7 +14,9 @@
     "@ffmpeg/util": "^0.12.2",
     "next": "16.4.6",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
@@ -25,6 +26,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "@capacitor/cli": "^7.4.3"
   }
 }
