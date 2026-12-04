@@ -58,17 +58,24 @@ export async function POST(req: Request) {
     }
 
     const {
-      movie,
-      explanation,
+      movie = "Custom AI Prompt",
+      explanation = "",
+      prompt = "",
       language = "Bangla",
     } = body;
 
-    if (!movie || !explanation) {
+    const userPrompt = String(prompt || explanation || "").trim();
+
+    if (!userPrompt) {
       return Response.json(
-        {
-          success: false,
-          error: "Movie and explanation are required.",
-        },
+        { success: false, error: "তুমি কী ধরনের ভিডিও বানাতে চাও, সেই Prompt লিখো।" },
+        { status: 400 }
+      );
+    }
+
+    if (userPrompt.length > 4000) {
+      return Response.json(
+        { success: false, error: "Prompt সর্বোচ্চ ৪০০০ অক্ষরের মধ্যে রাখো।" },
         { status: 400 }
       );
     }
@@ -85,29 +92,24 @@ export async function POST(req: Request) {
       );
     }
 
-    const prompt = `
-Create an original cinematic video for a movie explainer.
+    const videoPrompt = `
+Create an original video based on the user's request.
 
-Movie topic: ${String(movie).slice(0, 200)}
-Narration language: ${String(language)}
+Topic: ${String(movie).slice(0, 200)}
+User's creative prompt:
+${userPrompt}
 
-Story context:
-${String(explanation).slice(0, 2500)}
+Preferred language for any visible text or narration: ${String(language)}
 
-Create a visually rich, realistic, dramatic scene suitable
-for a YouTube movie explainer.
-
-Use original visuals only.
-Do not recreate copyrighted movie footage, actors,
-recognizable characters, or exact shots.
-
-Use cinematic camera movement, detailed lighting,
-realistic environments, and 16:9 composition.
-`;
+Follow the requested subject, style, mood, setting, actions, camera movement,
+lighting, and composition as closely as the video model supports.
+Create coherent original visuals, not copied movie footage or exact frames.
+Do not imitate a living artist or create deceptive footage of identifiable people.
+Avoid garbled on-screen text; prioritize visuals when text is uncertain.
 
     const requestBody = {
       model: MODEL,
-      prompt,
+      prompt: videoPrompt,
       mode: "text",
       seconds: "5",
       size: "720P",
