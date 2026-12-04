@@ -768,22 +768,65 @@ export default function Home() {
       <section style={styles.card}>
         <h2>✨ Create with AI</h2>
 
-        <label style={styles.label}>Choose Mode</label>
+        <label style={styles.label}>Choose Your AI Creation Mode</label>
 
-        <select
-          style={styles.input}
-          value={mode}
-          onChange={(e) => {
-            setMode(e.target.value as Mode);
-            setMessage("");
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+            gap: "10px",
+            marginTop: "10px",
+            marginBottom: "18px",
           }}
         >
-          <option value="Movie Explain">Movie Explain</option>
-          <option value="Prompt to Video">Prompt to Video</option>
-          <option value="Upload Movie Explainer">
-            Upload Movie Explainer
-          </option>
-        </select>
+          {([
+            {
+              value: "Movie Explain" as Mode,
+              title: "🎬 Movie Name to Explainer",
+              detail: "মুভির নাম লিখে গল্প ও Scene Plan তৈরি করো",
+            },
+            {
+              value: "Upload Movie Explainer" as Mode,
+              title: "📤 Upload Video Explainer",
+              detail: "নিজের ভিডিও আপলোড করে বিশ্লেষণ করো",
+            },
+            {
+              value: "Prompt to Video" as Mode,
+              title: "✨ Custom Prompt to Video",
+              detail: "নিজের কল্পনা লিখে AI ভিডিও তৈরি করো",
+            },
+          ]).map((item) => {
+            const active = mode === item.value;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => {
+                  setMode(item.value);
+                  setMessage("");
+                }}
+                aria-pressed={active}
+                style={{
+                  padding: "14px",
+                  minHeight: "94px",
+                  textAlign: "left",
+                  borderRadius: "12px",
+                  border: active ? "2px solid #a78bfa" : "1px solid #364563",
+                  background: active ? "#30204f" : "#080b16",
+                  color: "white",
+                  cursor: "pointer",
+                }}
+              >
+                <strong style={{ display: "block", marginBottom: "8px" }}>
+                  {item.title}
+                </strong>
+                <span style={{ color: "#b9c3d8", fontSize: "13px", lineHeight: 1.5 }}>
+                  {item.detail}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
         {mode !== "Upload Movie Explainer" ? (
           <>
