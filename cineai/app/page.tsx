@@ -65,11 +65,13 @@ function getErrorMessage(data: any): string {
 }
 
 function isQueueFull(response: Response, data: any): boolean {
-  const message = getErrorMessage(data);
+  const message = JSON.stringify(data ?? {}).toLowerCase();
 
   return (
     response.status === 429 ||
-    /queue\s*is\s*full|queue full|too many requests|retry later|try again later|server busy|model\s*unavailable|high demand|currently experiencing|temporarily unavailable/i.test(
+    (response.status === 503 &&
+      /queue|unavailable|high demand|temporarily|busy|try again|retry later/i.test(message)) ||
+    /queue\\s*is\\s*full|queue full|too many requests|retry later|try again later|server busy|model\\s*unavailable|high demand|currently experiencing|temporarily unavailable/i.test(
       message
     )
   );
@@ -399,11 +401,13 @@ export default function Home() {
       let data: any = null;
       let accepted = false;
 
-      // Queue Full হলে সর্বোচ্চ ৪ বার অনুরোধ করবে।
-      // অপেক্ষার সময়: ২০, ৪০, ৬০ সেকেন্ড।
-      for (let attempt = 1; attempt <= 4; attempt++) {
+      // Free Agnes queue can stay full for several minutes.
+      // Use bounded exponential backoff: 30, 60, 120, 240, 480 seconds.
+      const retryDelays = [30, 60, 120, 240, 480];
+
+      for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
         setMessage(
-          `Scene ${sceneNumber}: AI ভিডিও অনুরোধ পাঠানো হচ্ছে (${attempt}/4)...`
+          `Scene ${sceneNumber}: AI ভিডিও অনুরোধ পাঠানো হচ্ছে (${attempt + 1}/${retryDelays.length + 1})...`
         );
 
         const response = await fetch("/api/scene-video", {
@@ -429,16 +433,16 @@ export default function Home() {
           throw new Error(getErrorMessage(data));
         }
 
-        if (attempt === 4) {
+        if (attempt === retryDelays.length) {
           throw new Error(
-            "AI সার্ভারের Queue এখনও পূর্ণ। কিছুক্ষণ পরে আবার চেষ্টা করো।"
+            "Agnes-এর ফ্রি ভিডিও Queue এখনও পূর্ণ। কিছুক্ষণ পরে আবার চেষ্টা করো। কোনো ভিডিও Task তৈরি হয়নি।"
           );
         }
 
-        const waitSeconds = attempt * 20;
+        const waitSeconds = retryDelays[attempt];
 
         setMessage(
-          `Scene ${sceneNumber}: সার্ভার ব্যস্ত। ${waitSeconds} সেকেন্ড অপেক্ষা করে আবার চেষ্টা হবে (${attempt}/3)।`
+          `Scene ${sceneNumber}: Agnes-এর ফ্রি সার্ভার ব্যস্ত। ${waitSeconds} সেকেন্ড অপেক্ষা করে আবার চেষ্টা হবে (${attempt + 1}/${retryDelays.length})।`
         );
 
         await sleep(waitSeconds);
