@@ -106,6 +106,7 @@ lighting, and composition as closely as the video model supports.
 Create coherent original visuals, not copied movie footage or exact frames.
 Do not imitate a living artist or create deceptive footage of identifiable people.
 Avoid garbled on-screen text; prioritize visuals when text is uncertain.
+`;
 
     const requestBody = {
       model: MODEL,
