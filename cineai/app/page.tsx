@@ -71,7 +71,7 @@ function isQueueFull(response: Response, data: any): boolean {
     response.status === 429 ||
     (response.status === 503 &&
       /queue|unavailable|high demand|temporarily|busy|try again|retry later/i.test(message)) ||
-    /queue\\s*is\\s*full|queue full|too many requests|retry later|try again later|server busy|model\\s*unavailable|high demand|currently experiencing|temporarily unavailable/i.test(
+    /queue\s*is\s*full|queue full|too many requests|retry later|try again later|server busy|model\s*unavailable|high demand|currently experiencing|temporarily unavailable/i.test(
       message
     )
   );
