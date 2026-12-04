@@ -50,6 +50,10 @@ jobs:
         working-directory: cineai
         run: npm install
 
+      - name: Verify Next.js production build
+        working-directory: cineai
+        run: npm run build
+
       - name: Generate Android project
         working-directory: cineai
         run: |
