@@ -18,18 +18,31 @@ async function readApiResponse(response: Response) {
   }
 }
 
+function getErrorMessage(data: any, fallback: string) {
+  const error = data?.error;
+
+  if (typeof error === "string") return error;
+  if (typeof error?.message === "string") return error.message;
+  if (typeof data?.message === "string") return data.message;
+
+  return fallback;
+}
+
 export async function POST(req: Request) {
   try {
     const apiKey = process.env.AGNES_API_KEY;
 
     if (!apiKey) {
       return Response.json(
-        { success: false, error: "AGNES_API_KEY is missing in Vercel." },
+        {
+          success: false,
+          error: "AGNES_API_KEY is missing in Vercel Environment Variables.",
+        },
         { status: 500 }
       );
     }
 
-    let body;
+    let body: any;
 
     try {
       body = await req.json();
@@ -45,7 +58,7 @@ export async function POST(req: Request) {
       scene,
       prompt,
       language = "Bangla",
-    } = body;
+    } = body ?? {};
 
     const scenePrompt =
       prompt ||
@@ -53,9 +66,15 @@ export async function POST(req: Request) {
       scene?.prompt ||
       scene?.description;
 
-    if (!scenePrompt || typeof scenePrompt !== "string") {
+    if (
+      typeof scenePrompt !== "string" ||
+      !scenePrompt.trim()
+    ) {
       return Response.json(
-        { success: false, error: "Scene video prompt is required." },
+        {
+          success: false,
+          error: "Scene video prompt is required.",
+        },
         { status: 400 }
       );
     }
@@ -72,10 +91,10 @@ Scene title: ${sceneTitle}
 Language: ${String(language)}
 
 Scene description:
-${scenePrompt.slice(0, 2500)}
+${scenePrompt.trim().slice(0, 2500)}
 
 Visual requirements:
-- Original visuals only.
+- Create original visuals only.
 - Do not recreate copyrighted movie footage.
 - Do not imitate recognizable actors or copyrighted characters.
 - Professional cinematic lighting and realistic environments.
@@ -120,12 +139,12 @@ Visual requirements:
       return Response.json(
         {
           success: false,
-          error:
-            data?.error?.message ||
-            data?.error ||
-            data?.message ||
-            "AI video generation failed.",
+          error: getErrorMessage(
+            data,
+            "AI video generation failed."
+          ),
           upstream_status: response.status,
+          details: data,
         },
         { status: response.status }
       );
@@ -133,7 +152,8 @@ Visual requirements:
 
     const videoId =
       data?.video_id ||
-      data?.id;
+      data?.id ||
+      data?.task_id;
 
     if (!videoId) {
       return Response.json(
@@ -174,7 +194,10 @@ export async function GET(req: Request) {
 
     if (!apiKey) {
       return Response.json(
-        { success: false, error: "AGNES_API_KEY is missing in Vercel." },
+        {
+          success: false,
+          error: "AGNES_API_KEY is missing in Vercel Environment Variables.",
+        },
         { status: 500 }
       );
     }
@@ -184,7 +207,10 @@ export async function GET(req: Request) {
 
     if (!videoId) {
       return Response.json(
-        { success: false, error: "video_id is required." },
+        {
+          success: false,
+          error: "video_id is required.",
+        },
         { status: 400 }
       );
     }
@@ -219,12 +245,12 @@ export async function GET(req: Request) {
       return Response.json(
         {
           success: false,
-          error:
-            data?.error?.message ||
-            data?.error ||
-            data?.message ||
-            "Could not check video status.",
+          error: getErrorMessage(
+            data,
+            "Could not check video status."
+          ),
           upstream_status: response.status,
+          details: data,
         },
         { status: response.status }
       );
