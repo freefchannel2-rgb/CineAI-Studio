@@ -284,11 +284,6 @@ export default function Home() {
       return;
     }
 
-    if (mode === "Prompt to Video" && !explanation.trim()) {
-      setMessage("আগে Movie Explain মোডে Script তৈরি করো।");
-      return;
-    }
-
     setLoading(true);
     setVideoId("");
     setMessage("AI কাজ করছে...");
@@ -319,8 +314,8 @@ export default function Home() {
                 duration: `${duration} minutes`,
               }
             : {
-                movie: prompt,
-                explanation,
+                movie: "Custom Prompt Video",
+                prompt,
                 language: voice,
               };
 
@@ -800,7 +795,11 @@ export default function Home() {
               style={{ ...styles.input, minHeight: "100px" }}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder="সিনেমার নাম অথবা আইডিয়া লিখো..."
+              placeholder={
+                mode === "Prompt to Video"
+                  ? "যে ভিডিও বানাতে চাও, বিস্তারিত Prompt লিখো..."
+                  : "সিনেমার নাম অথবা আইডিয়া লিখো..."
+              }
             />
           </>
         ) : (
